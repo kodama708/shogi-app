@@ -120,6 +120,19 @@ function render() {
     kifuEl.appendChild(li);
   });
   kifuEl.scrollTop = kifuEl.scrollHeight;
+
+  const lastEl = document.getElementById('last-move');
+  lastEl.replaceChildren();
+  const n = state.history.length;
+  lastEl.classList.toggle('empty', n === 0);
+  if (n === 0) {
+    lastEl.textContent = '開始局面';
+  } else {
+    const no = document.createElement('span');
+    no.className = 'no';
+    no.textContent = `${n}手目`;
+    lastEl.append(no, state.history[n - 1].text);
+  }
   document.getElementById('btn-undo').disabled = state.history.length === 0;
 }
 
@@ -202,6 +215,14 @@ document.getElementById('btn-reset').addEventListener('click', () => {
   state.history = [];
   refresh();
 });
+
+const sheetEl = document.getElementById('kifu-sheet');
+document.getElementById('btn-kifu').addEventListener('click', () => {
+  sheetEl.hidden = false;
+  kifuEl.scrollTop = kifuEl.scrollHeight;
+});
+document.getElementById('btn-kifu-close').addEventListener('click', () => { sheetEl.hidden = true; });
+sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) sheetEl.hidden = true; });
 
 buildStatic();
 refresh();

@@ -15,7 +15,7 @@
   /* マスの大きさ：横幅と、縦に全部収まる高さの小さいほう */
   --sq: min(
     calc((min(100vw, 460px) - 40px) / 9),
-    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 300px) / 12.1)
+    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 200px) / 12.1)
   );
 }
 @supports (height: 100dvh) {
@@ -48,7 +48,7 @@ body { position: fixed; inset: 0; }
   flex-direction: column;
   overflow: hidden;
 }
-.top, .hand, .board-wrap, .controls { flex: none; }
+.top, .hand, .board-wrap, .controls, .last-move { flex: none; }
 
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .top h1 { font-size: 20px; margin: 4px 0 8px; letter-spacing: 0.1em; }
@@ -182,8 +182,18 @@ body { position: fixed; inset: 0; }
 .piece.promoted { color: var(--red); }
 .piece.small { font-size: calc(var(--sq) * 0.36); flex-direction: column; letter-spacing: -0.05em; }
 
-/* ボタン */
-.controls { display: flex; gap: 8px; margin-top: 12px; }
+/* 直前の1手 */
+.last-move {
+  margin-top: 8px;
+  min-height: 22px;
+  font-size: 15px;
+  text-align: center;
+}
+.last-move .no { color: var(--muted); font-size: 12px; font-family: -apple-system, sans-serif; margin-right: 6px; }
+.last-move.empty { color: var(--muted); font-size: 13px; }
+
+/* ボタン（親指が届きやすいように画面の下に寄せる） */
+.controls { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; }
 .controls button {
   flex: 1;
   font: inherit;
@@ -197,26 +207,46 @@ body { position: fixed; inset: 0; }
 .controls button:active { background: #3a3229; }
 .controls button:disabled { opacity: 0.4; }
 
-/* 棋譜 */
-.kifu-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.kifu-wrap h2 { font-size: 14px; color: var(--muted); margin: 12px 0 6px; font-weight: normal; }
-.kifu {
-  margin: 0;
-  padding: 8px 12px;
-  list-style: none;
+/* 棋譜（ボタンで開く枠。枠の中だけスクロールする） */
+.sheet {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  z-index: 9;
+}
+.sheet[hidden] { display: none; }
+.sheet-box {
+  width: 100%;
+  max-width: 460px;
+  height: 70%;
   background: var(--panel);
-  border-radius: 8px;
+  border-radius: 14px 14px 0 0;
+  padding: 12px 12px calc(env(safe-area-inset-bottom) + 12px);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.5);
+}
+.sheet-head { display: flex; justify-content: space-between; align-items: center; flex: none; }
+.sheet-head h2 { font-size: 15px; margin: 0; font-weight: normal; color: var(--muted); }
+.close { font: inherit; font-size: 14px; background: none; border: none; color: var(--accent); padding: 6px 4px; }
+.kifu {
   flex: 1;
   min-height: 0;
+  margin: 8px 0 0;
+  padding: 4px 4px;
+  list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  align-content: start;
   display: grid;
   grid-template-columns: 1fr 1fr;
+  align-content: start;
   column-gap: 16px;
-  font-size: 15px;
-  line-height: 1.7;
+  font-size: 16px;
+  line-height: 1.8;
 }
 .kifu:empty { display: block; }
 .kifu:empty::before { content: "まだ指していません"; color: var(--muted); font-size: 13px; }

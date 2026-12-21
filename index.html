@@ -29,16 +29,24 @@
 
   <section class="hand hand-sente" id="hand-sente" aria-label="先手の持ち駒"></section>
 
+  <div id="last-move" class="last-move"></div>
+
   <nav class="controls">
     <button id="btn-undo" type="button">一手戻す</button>
+    <button id="btn-kifu" type="button">棋譜</button>
     <button id="btn-reset" type="button">最初から</button>
   </nav>
-
-  <section class="kifu-wrap">
-    <h2>棋譜</h2>
-    <ol id="kifu" class="kifu"></ol>
-  </section>
 </main>
+
+<div id="kifu-sheet" class="sheet" hidden>
+  <div class="sheet-box">
+    <div class="sheet-head">
+      <h2>棋譜</h2>
+      <button type="button" id="btn-kifu-close" class="close">閉じる</button>
+    </div>
+    <ol id="kifu" class="kifu"></ol>
+  </div>
+</div>
 
 <div id="promote" class="promote" hidden>
   <div class="promote-box">
