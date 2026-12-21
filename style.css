@@ -15,7 +15,7 @@
   /* マスの大きさ：横幅と、縦に全部収まる高さの小さいほう */
   --sq: min(
     calc((min(100vw, 460px) - 40px) / 9),
-    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 200px) / 12.1)
+    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 230px) / 12.1)
   );
 }
 @supports (height: 100dvh) {
@@ -48,7 +48,8 @@ body { position: fixed; inset: 0; }
   flex-direction: column;
   overflow: hidden;
 }
-.top, .hand, .board-wrap, .controls, .last-move { flex: none; }
+.top, .hand, .board-wrap, .controls, .message, .game-title, .section, .data-note { flex: none; }
+.app[hidden], .controls[hidden], .controls button[hidden] { display: none; }
 
 .top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .top h1 { font-size: 20px; margin: 4px 0 8px; letter-spacing: 0.1em; }
@@ -67,8 +68,8 @@ body { position: fixed; inset: 0; }
   background: var(--panel);
   border-radius: 8px;
 }
-.hand-gote { margin-bottom: 8px; flex-direction: row-reverse; }
-.hand-sente { margin-top: 8px; }
+.hand-top { margin-bottom: 8px; flex-direction: row-reverse; }
+.hand-bottom { margin-top: 8px; }
 .hand .label { font-size: 12px; color: var(--muted); margin: 0 4px; }
 .hand .chip {
   position: relative;
@@ -182,15 +183,70 @@ body { position: fixed; inset: 0; }
 .piece.promoted { color: var(--red); }
 .piece.small { font-size: calc(var(--sq) * 0.36); flex-direction: column; letter-spacing: -0.05em; }
 
-/* 直前の1手 */
-.last-move {
+/* 盤の下の1行（直前の1手・出題・正解/不正解） */
+.message {
   margin-top: 8px;
-  min-height: 22px;
+  min-height: 24px;
   font-size: 15px;
   text-align: center;
+  transition: color 0.15s;
 }
-.last-move .no { color: var(--muted); font-size: 12px; font-family: -apple-system, sans-serif; margin-right: 6px; }
-.last-move.empty { color: var(--muted); font-size: 13px; }
+.message .no { color: var(--muted); font-size: 12px; font-family: -apple-system, sans-serif; margin-right: 6px; }
+.message.muted { color: var(--muted); font-size: 14px; }
+.message.ask { color: var(--accent); font-weight: bold; }
+.message.good { color: #8fd18a; font-weight: bold; }
+.message.wrong { color: #ff8a7a; font-weight: bold; }
+
+/* 戻るボタン・章の名前 */
+.back {
+  font: inherit;
+  font-size: 15px;
+  background: none;
+  border: none;
+  color: var(--accent);
+  padding: 4px 0;
+  margin: 4px 0 4px;
+}
+.game-title { font-size: 13px; color: var(--muted); margin: -2px 0 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ヒント（正解の手） */
+.sq.hint { background: rgba(60, 140, 240, 0.7) !important; box-shadow: inset 0 0 0 2px rgba(30, 90, 200, 0.9); }
+.hand .chip.hint .piece { outline: 2px solid rgb(80, 150, 230); outline-offset: 1px; }
+
+/* メニュー */
+.section { font-size: 15px; font-weight: normal; color: var(--muted); margin: 8px 0 6px; }
+.data-note { font-size: 12px; color: var(--muted); white-space: pre-line; margin-bottom: 6px; }
+.data-note:empty { display: none; }
+.chapters {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.chapter {
+  width: 100%;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid #3a3229;
+  border-radius: 10px;
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.chapter:active { background: #3a3229; }
+.ch-head { display: flex; gap: 10px; align-items: baseline; }
+.ch-name { font-size: 16px; }
+.ch-title { font-size: 13px; color: var(--muted); }
+.ch-bar { height: 5px; background: #3a3229; border-radius: 3px; overflow: hidden; }
+.ch-bar span { display: block; height: 100%; background: var(--accent); }
+.ch-sum { font-size: 12px; color: var(--muted); font-family: -apple-system, sans-serif; }
 
 /* ボタン（親指が届きやすいように画面の下に寄せる） */
 .controls { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; }
@@ -231,6 +287,28 @@ body { position: fixed; inset: 0; }
 }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; flex: none; }
 .sheet-head h2 { font-size: 15px; margin: 0; font-weight: normal; color: var(--muted); }
+.sheet-small { height: auto; }
+.key-help { font-size: 13px; color: var(--muted); line-height: 1.6; }
+#key-input {
+  width: 100%;
+  font-size: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid #4a4136;
+  background: #1d1a16;
+  color: var(--text);
+}
+.primary {
+  margin-top: 10px;
+  font: inherit;
+  font-size: 15px;
+  padding: 10px 0;
+  border-radius: 8px;
+  border: none;
+  background: var(--accent);
+  color: #1d1a16;
+}
+.key-status { font-size: 13px; color: var(--accent); min-height: 1em; }
 .close { font: inherit; font-size: 14px; background: none; border: none; color: var(--accent); padding: 6px 4px; }
 .kifu {
   flex: 1;

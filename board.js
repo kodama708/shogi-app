@@ -1,0 +1,83 @@
+// 盤と持ち駒の表示。下に来る側（bottom）を変えられる。
+import * as S from './shogi.js';
+
+export function pieceEl(t, c, bottom = S.SENTE) {
+  const d = document.createElement('div');
+  d.className = 'piece' + (c !== bottom ? ' gote' : '') + (t.startsWith('+') ? ' promoted' : '');
+  d.textContent = S.PIECE_CHAR[t];
+  return d;
+}
+
+export class BoardView {
+  constructor({ board, files, ranks, handTop, handBottom }, { onSquare, onHand }) {
+    this.el = { board, files, ranks, handTop, handBottom };
+    this.onSquare = onSquare;
+    this.onHand = onHand;
+    this.bottom = S.SENTE;
+    this.squares = [];
+    for (let d = 0; d < 81; d++) {
+      const sq = document.createElement('div');
+      sq.className = 'sq';
+      const x = d % 9, y = Math.floor(d / 9);
+      if ((x === 2 || x === 5) && (y === 2 || y === 5)) sq.classList.add('star');
+      sq.addEventListener('click', () => this.onSquare(this.toIdx(d)));
+      board.appendChild(sq);
+      this.squares.push(sq);
+    }
+    this.setBottom(S.SENTE);
+  }
+
+  // 画面の位置 d と盤のマス i の変換
+  toIdx(d) { return this.bottom === S.SENTE ? d : 80 - d; }
+
+  setBottom(c) {
+    this.bottom = c;
+    const fs = [9, 8, 7, 6, 5, 4, 3, 2, 1];
+    const rs = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    if (c === S.GOTE) { fs.reverse(); rs.reverse(); }
+    this.el.files.replaceChildren(...fs.map((f) => Object.assign(document.createElement('span'), { textContent: f })));
+    this.el.ranks.replaceChildren(...rs.map((r) => Object.assign(document.createElement('span'), { textContent: S.KANJI_NUM[r] })));
+  }
+
+  // opt: { selected, targets:Set, last, hint:{from,to}, handSelected:{c,t}, lockHands }
+  render(pos, opt = {}) {
+    const tg = opt.targets || new Set();
+    this.squares.forEach((el, d) => {
+      const i = this.toIdx(d);
+      const p = pos.board[i];
+      el.replaceChildren();
+      if (p) el.appendChild(pieceEl(p.t, p.c, this.bottom));
+      el.classList.toggle('last', opt.last === i);
+      el.classList.toggle('selected', opt.selected === i);
+      el.classList.toggle('target', tg.has(i));
+      el.classList.toggle('has-piece', !!p);
+      el.classList.toggle('hint', !!opt.hint && (opt.hint.from === i || opt.hint.to === i));
+    });
+    const sides = [[this.el.handBottom, this.bottom], [this.el.handTop, 1 - this.bottom]];
+    for (const [el, c] of sides) {
+      el.replaceChildren();
+      const label = document.createElement('span');
+      label.className = 'label';
+      label.textContent = c === S.SENTE ? '▲持駒' : '△持駒';
+      el.appendChild(label);
+      for (const t of S.HAND_ORDER) {
+        const n = pos.hands[c][t];
+        if (!n) continue;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'chip';
+        if (opt.handSelected && opt.handSelected.c === c && opt.handSelected.t === t) b.classList.add('selected');
+        if (opt.hint && opt.hint.drop === t && c === pos.turn) b.classList.add('hint');
+        b.appendChild(pieceEl(t, c, this.bottom));
+        if (n > 1) {
+          const k = document.createElement('span');
+          k.className = 'count';
+          k.textContent = n;
+          b.appendChild(k);
+        }
+        b.addEventListener('click', () => this.onHand(c, t));
+        el.appendChild(b);
+      }
+    }
+  }
+}

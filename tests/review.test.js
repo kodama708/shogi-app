@@ -1,0 +1,82 @@
+import * as S from '../shogi.js';
+import { memoToTree } from '../memo.js';
+import * as R from '../review.js';
+let ok = 0, ng = 0;
+const check = (name, got, want) => {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) { ok++; console.log('OK  ', name, g.length > 90 ? '' : g); }
+  else { ng++; console.log('NG  ', name, '\n  got ', g, '\n  want', w); }
+};
+// 試し用（本の中身ではない）
+const { tree } = memoToTree(`# 1巻 第1章 試し
+四間飛車側: 先手
+本線: ▲７六歩 △３四歩 ▲６六歩 △８四歩 ▲６八飛 △８五歩 ▲７七角
+変化A（本線の4手目から）: △６二銀 ▲６八飛 △４二玉
+失敗1（本線の5手目から）: ▲５六歩 △８五歩 ▲７七角 △８六歩
+変化B（本線の5手目から）: ▲７八飛 △８五歩 ▲７七角`);
+const leaves = R.leavesOf(tree.root);
+check('枝は3本（失敗例の先は数えない）', leaves.length, 3);
+
+// 記録の数え直し
+const rec = (leaf, clean, at) => ({ chapter: 'vol1/01', leaf, clean, at });
+const L = leaves.map(l => l.leaf);
+const st = R.aggregate([rec(L[0],true,'1'), rec(L[0],true,'2'), rec(L[0],true,'3'), rec(L[1],true,'1'), rec(L[1],false,'2')]);
+check('3回続けてノーミスで覚えた', R.leafState(st.get('vol1/01#'+L[0])), 'learned');
+check('最後に間違えた', R.leafState(st.get('vol1/01#'+L[1])), 'lastWrong');
+check('まだ通っていない', R.leafState(st.get('vol1/01#'+L[2])), 'unseen');
+const st2 = R.aggregate([rec(L[0],true,'1'), rec(L[0],false,'2'), rec(L[0],true,'3'), rec(L[0],true,'4')]);
+check('間違えたら数え直し（2回では覚えていない）', R.leafState(st2.get('vol1/01#'+L[0])), 'learning');
+check('章のまとめ', R.chapterSummary(tree, 'vol1/01', st), { total: 3, unseen: 1, lastWrong: 1, learning: 0, learned: 1 });
+
+// くじ引きの偏り：覚えた枝はあまり出ない
+let seed = 1; const rng = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const cnt = {}; for (let i = 0; i < 3000; i++) { const l = R.pickLeaf(leaves, st, 'vol1/01', rng).leaf; cnt[l] = (cnt[l] || 0) + 1; }
+check('出る割合（まだ>間違えた>覚えた）', cnt[L[2]] > cnt[L[1]] && cnt[L[1]] > cnt[L[0]] * 4, true);
+
+// 通しで解く：全部正解
+const play = (sess, answers) => {
+  const log = [];
+  while (!sess.done) {
+    if (sess.myTurn) {
+      const a = answers.shift();
+      const m = R.moveFromUsi(sess.pos, a);
+      const r = sess.answer(m);
+      log.push(r.result + (r.refute ? '(咎め' + r.refute.length + '手)' : ''));
+      if (r.result === 'reveal') sess.playCorrect();
+    } else { log.push(sess.opponentMove().node.kifu); }
+  }
+  return log;
+};
+{ const s = new R.Session(tree, 'vol1/01', new Map(), () => 0); // 先頭の枝（本線）を狙う
+  const log = play(s, ['7g7f', '6g6f', '6i6h'.replace('6i6h','2h6h'), '8h7g']);
+  check('本線を全部正解', log, ['correct','△３四歩','correct','△８四歩','correct','△８五歩','correct']);
+  const r = s.record(new Date('2026-12-21T00:00:00Z'));
+  check('記録', [r.chapter, r.leaf === L[0], r.clean, r.moves.length], ['vol1/01', true, true, 4]); }
+
+// 変化の正解も正解（▲７八飛 も本に載っている）
+{ const s = new R.Session(tree, 'vol1/01', new Map(), () => 0);
+  const log = play(s, ['7g7f', '6g6f', '2h7h', '8h7g']);
+  check('四間飛車側の変化も正解', log, ['correct','△３四歩','correct','△８四歩','correct','△８五歩','correct']);
+  check('狙いが外れたら枝を選び直した', leaves.find(l => l.leaf === s.record().leaf).path.some(n => n.kifu === '▲７八飛'), true); }
+
+// 失敗例 → やり直し → 正解（ノーミスではない）
+{ const s = new R.Session(tree, 'vol1/01', new Map(), () => 0);
+  const log = play(s, ['7g7f', '6g6f', '5g5f', '2h6h', '8h7g']);
+  check('失敗例で咎めを見せてやり直し', log, ['correct','△３四歩','correct','△８四歩','retry(咎め4手)','correct','△８五歩','correct']);
+  const r = s.record();
+  check('やり直したらノーミスではない', [r.clean, r.moves.map(m => [m.tries, m.ok])], [false, [[1,true],[1,true],[2,false],[1,true]]]); }
+
+// 2回間違えたら正解を見せる
+{ const s = new R.Session(tree, 'vol1/01', new Map(), () => 0);
+  const log = play(s, ['7g7f', '6g6f', '1g1f', '9g9f', '8h7g']);
+  check('2回間違えたら正解を見せて進む', log, ['correct','△３四歩','correct','△８四歩','retry','reveal','△８五歩','correct']);
+  check('見せた手は不正解として記録', s.results[2], { id: s.results[2].id, tries: 2, ok: false }); }
+
+// 相手の分岐：狙った枝（変化A）に向かう
+{ const target = leaves.findIndex(l => l.path.some(n => n.kifu === '△６二銀'));
+  const s = new R.Session(tree, 'vol1/01', new Map(), () => (target + 0.5) / 3);
+  const log = play(s, ['7g7f', '6g6f', '2h6h']);
+  check('相手が変化Aへ', log, ['correct','△３四歩','correct','△６二銀','correct','△４二玉']); }
+
+console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
+process.exit(ng ? 1 : 0);

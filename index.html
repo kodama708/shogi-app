@@ -11,30 +11,51 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<main class="app">
+
+<!-- メニュー -->
+<main class="app" id="screen-home">
   <header class="top">
     <h1>将棋<span class="kari">（仮）</span></h1>
+  </header>
+  <h2 class="section">本の復習</h2>
+  <div id="data-note" class="data-note"></div>
+  <ul id="chapters" class="chapters"></ul>
+  <nav class="controls">
+    <button id="btn-free" type="button">自由に指す</button>
+    <button id="btn-key" type="button">鍵</button>
+  </nav>
+</main>
+
+<!-- 盤の画面（復習・自由に指す） -->
+<main class="app" id="screen-game" hidden>
+  <header class="top">
+    <button id="btn-back" type="button" class="back">‹ メニュー</button>
     <div id="status" class="status"></div>
   </header>
+  <div id="game-title" class="game-title"></div>
 
-  <section class="hand hand-gote" id="hand-gote" aria-label="後手の持ち駒"></section>
+  <section class="hand hand-top" id="hand-top" aria-label="上の持ち駒"></section>
 
   <section class="board-wrap">
-    <div class="files" aria-hidden="true"></div>
+    <div class="files" id="files" aria-hidden="true"></div>
     <div class="board-row">
       <div id="board" class="board" role="grid" aria-label="将棋盤"></div>
-      <div class="ranks" aria-hidden="true"></div>
+      <div class="ranks" id="ranks" aria-hidden="true"></div>
     </div>
   </section>
 
-  <section class="hand hand-sente" id="hand-sente" aria-label="先手の持ち駒"></section>
+  <section class="hand hand-bottom" id="hand-bottom" aria-label="下の持ち駒"></section>
 
-  <div id="last-move" class="last-move"></div>
+  <div id="message" class="message"></div>
 
-  <nav class="controls">
+  <nav class="controls" id="controls-free">
     <button id="btn-undo" type="button">一手戻す</button>
-    <button id="btn-kifu" type="button">棋譜</button>
+    <button class="btn-kifu" type="button">棋譜</button>
     <button id="btn-reset" type="button">最初から</button>
+  </nav>
+  <nav class="controls" id="controls-review" hidden>
+    <button class="btn-kifu" type="button">棋譜</button>
+    <button id="btn-again" type="button" hidden>もう一回</button>
   </nav>
 </main>
 
@@ -45,6 +66,19 @@
       <button type="button" id="btn-kifu-close" class="close">閉じる</button>
     </div>
     <ol id="kifu" class="kifu"></ol>
+  </div>
+</div>
+
+<div id="key-sheet" class="sheet" hidden>
+  <div class="sheet-box sheet-small">
+    <div class="sheet-head">
+      <h2>shogi-data を読む鍵</h2>
+      <button type="button" id="btn-key-close" class="close">閉じる</button>
+    </div>
+    <p class="key-help">GitHub で作った鍵（github_pat_…）を入れてください。この iPhone の中にだけ保存されます。</p>
+    <input id="key-input" type="password" placeholder="github_pat_…" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="button" id="btn-key-save" class="primary">保存して読み込む</button>
+    <p id="key-status" class="key-status"></p>
   </div>
 </div>
 

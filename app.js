@@ -1,228 +1,413 @@
 import * as S from './shogi.js';
+import { memoToTree } from './memo.js';
+import * as R from './review.js';
+import * as D from './data.js';
+import { BoardView, pieceEl } from './board.js';
 
-const boardEl = document.getElementById('board');
-const handEls = [document.getElementById('hand-sente'), document.getElementById('hand-gote')];
-const statusEl = document.getElementById('status');
-const kifuEl = document.getElementById('kifu');
-const promoteEl = document.getElementById('promote');
-
+const $ = (id) => document.getElementById(id);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const state = {
+// 試し用の章（一般的な四間飛車の出だし。本の中身ではない）。記録は送らず、この iPhone にだけ残す。
+const SAMPLE_MEMO = `# 0巻 第0章 試し用（本の中身ではありません）
+四間飛車側: 先手
+本線: ▲７六歩 △３四歩 ▲６六歩 △８四歩 ▲６八飛 △８五歩 ▲７七角 △６二銀 ▲４八玉
+変化A（本線の4手目から）: △６二銀 ▲６八飛 △４二玉 ▲４八玉
+失敗1（本線の5手目から）: ▲５六歩 △８五歩 ▲７七角 △８六歩
+変化B（本線の6手目から）: △４二玉 ▲４八玉`;
+
+const app = {
+  mode: 'home',          // 'home' | 'free' | 'review'
+  books: {},
+  stats: new Map(),
+  settings: { learnedAfter: 3 },
   pos: S.initialPosition(),
-  history: [],     // { pos（指す前）, move, text }
+  history: [],           // { pos, move, text }
   legal: [],
-  selected: null,  // { kind: 'board', sq } | { kind: 'hand', piece }
+  selected: null,        // { kind:'board', sq } | { kind:'hand', piece }
+  hint: null,
+  busy: false,           // 相手の手や咎め方を流している間は触れない
+  session: null,
+  chapterKey: null,
   pendingPromote: null,
 };
 
-// ---- 部品 ----
-function pieceEl(t, c) {
-  const d = document.createElement('div');
-  d.className = 'piece' + (c === S.GOTE ? ' gote' : '') + (t.startsWith('+') ? ' promoted' : '');
-  d.textContent = S.PIECE_CHAR[t];
-  return d;
+const view = new BoardView(
+  { board: $('board'), files: $('files'), ranks: $('ranks'), handTop: $('hand-top'), handBottom: $('hand-bottom') },
+  { onSquare, onHand },
+);
+
+// ================= メニュー =================
+
+function sampleTree() {
+  if (!app._sample) app._sample = memoToTree(SAMPLE_MEMO).tree;
+  return app._sample;
 }
 
-// ---- 描画 ----
-function buildStatic() {
-  const files = document.querySelector('.files');
-  for (let f = 9; f >= 1; f--) {
-    const s = document.createElement('span');
-    s.textContent = f;
-    files.appendChild(s);
-  }
-  const ranks = document.querySelector('.ranks');
-  for (let r = 1; r <= 9; r++) {
-    const s = document.createElement('span');
-    s.textContent = S.KANJI_NUM[r];
-    ranks.appendChild(s);
-  }
-  for (let i = 0; i < 81; i++) {
-    const sq = document.createElement('div');
-    sq.className = 'sq';
-    const x = i % 9, y = Math.floor(i / 9);
-    if ((x === 2 || x === 5) && (y === 2 || y === 5)) sq.classList.add('star');
-    sq.dataset.sq = i;
-    sq.addEventListener('click', () => onSquare(i));
-    boardEl.appendChild(sq);
-  }
+function allChapters() {
+  const list = Object.entries(app.books)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, tree]) => ({ key, tree, label: `${tree.volume}巻 第${tree.chapter}章`, title: tree.title }));
+  list.push({ key: 'sample/00', tree: sampleTree(), label: '試し用', title: '本の中身ではありません' });
+  return list;
 }
+
+function renderHome(note) {
+  const ul = $('chapters');
+  ul.replaceChildren();
+  for (const ch of allChapters()) {
+    const sum = R.chapterSummary(ch.tree, ch.key, app.stats);
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chapter';
+    const pct = sum.total ? Math.round((sum.learned / sum.total) * 100) : 0;
+    b.innerHTML = `<span class="ch-head"><span class="ch-name"></span><span class="ch-title"></span></span>
+      <span class="ch-bar"><span style="width:${pct}%"></span></span>
+      <span class="ch-sum">覚えた ${sum.learned}／${sum.total}枝　まだ ${sum.unseen}　前回まちがい ${sum.lastWrong}</span>`;
+    b.querySelector('.ch-name').textContent = ch.label;
+    b.querySelector('.ch-title').textContent = ch.title || '';
+    b.addEventListener('click', () => startReview(ch.key));
+    li.appendChild(b);
+    ul.appendChild(li);
+  }
+  const pend = D.pendingCount();
+  const notes = [];
+  if (!D.hasToken()) notes.push('鍵がまだ入っていないので、本の章は読めません（試し用だけ解けます）');
+  else if (Object.keys(app.books).length === 0) notes.push('本の章はまだありません');
+  if (note) notes.push(note);
+  if (pend) notes.push(`まだ送っていない記録が ${pend} 件あります`);
+  $('data-note').textContent = notes.join('\n');
+}
+
+async function loadAll() {
+  if (app.mode === 'home') $('data-note').textContent = '読み込み中…';
+  const [{ books, note: n1 }, settings] = await Promise.all([D.loadBooks(), D.loadSettings()]);
+  app.books = books;
+  app.settings = settings;
+  await D.sendPending();
+  const { records, note: n2 } = await D.loadRecords();
+  app.stats = R.aggregate(records, app.settings.learnedAfter);
+  if (app.mode === 'home') renderHome(D.hasToken() ? (n1 || n2) : n2);
+}
+
+function showScreen(name) {
+  $('screen-home').hidden = name !== 'home';
+  $('screen-game').hidden = name === 'home';
+}
+
+function goHome() {
+  app.mode = 'home';
+  app.session = null;
+  showScreen('home');
+  renderHome();
+  loadAll();
+}
+
+// ================= 盤の画面（共通） =================
 
 function targets() {
-  const sel = state.selected;
+  const sel = app.selected;
   if (!sel) return new Set();
-  return new Set(state.legal.filter((m) =>
+  return new Set(app.legal.filter((m) =>
     sel.kind === 'board' ? m.from === sel.sq : (m.drop && m.piece === sel.piece),
   ).map((m) => m.to));
 }
 
+function lastMove() {
+  return app.history.length ? app.history[app.history.length - 1].move : null;
+}
+
 function render() {
-  const { pos } = state;
-  const last = state.history.length ? state.history[state.history.length - 1].move : null;
-  const tg = targets();
-  boardEl.querySelectorAll('.sq').forEach((el, i) => {
-    el.replaceChildren();
-    const p = pos.board[i];
-    if (p) el.appendChild(pieceEl(p.t, p.c));
-    el.classList.toggle('last', !!last && last.to === i);
-    el.classList.toggle('selected', state.selected?.kind === 'board' && state.selected.sq === i);
-    el.classList.toggle('target', tg.has(i));
-    el.classList.toggle('has-piece', !!p);
+  const last = lastMove();
+  view.render(app.pos, {
+    selected: app.selected?.kind === 'board' ? app.selected.sq : null,
+    handSelected: app.selected?.kind === 'hand' ? { c: app.pos.turn, t: app.selected.piece } : null,
+    targets: targets(),
+    last: last ? last.to : null,
+    hint: app.hint,
   });
-
-  for (const c of [S.SENTE, S.GOTE]) {
-    const el = handEls[c];
-    el.replaceChildren();
-    const label = document.createElement('span');
-    label.className = 'label';
-    label.textContent = c === S.SENTE ? '▲持駒' : '△持駒';
-    el.appendChild(label);
-    for (const t of S.HAND_ORDER) {
-      const n = pos.hands[c][t];
-      if (!n) continue;
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = 'chip';
-      if (state.selected?.kind === 'hand' && state.selected.piece === t && pos.turn === c) b.classList.add('selected');
-      b.appendChild(pieceEl(t, c));
-      if (n > 1) {
-        const k = document.createElement('span');
-        k.className = 'count';
-        k.textContent = n;
-        b.appendChild(k);
-      }
-      b.addEventListener('click', () => onHand(c, t));
-      el.appendChild(b);
-    }
-  }
-
-  // 手番・王手・詰み
-  const side = pos.turn === S.SENTE ? '▲先手' : '△後手';
-  statusEl.classList.remove('check');
-  if (state.legal.length === 0) {
-    const winner = pos.turn === S.SENTE ? '△後手' : '▲先手';
-    statusEl.textContent = `まで${state.history.length}手で${winner}の勝ち`;
-  } else if (S.inCheck(pos)) {
-    statusEl.textContent = `${side}の番（王手）`;
-    statusEl.classList.add('check');
+  const side = app.pos.turn === S.SENTE ? '▲先手' : '△後手';
+  const st = $('status');
+  st.classList.remove('check');
+  if (app.mode === 'free' && app.legal.length === 0) {
+    st.textContent = `まで${app.history.length}手で${app.pos.turn === S.SENTE ? '△後手' : '▲先手'}の勝ち`;
+  } else if (app.legal.length && S.inCheck(app.pos)) {
+    st.textContent = `${side}の番（王手）`;
+    st.classList.add('check');
   } else {
-    statusEl.textContent = `${side}の番`;
+    st.textContent = `${side}の番`;
   }
-
-  kifuEl.replaceChildren();
-  state.history.forEach((h, k) => {
+  const k = $('kifu');
+  k.replaceChildren();
+  app.history.forEach((h, i) => {
     const li = document.createElement('li');
     const no = document.createElement('span');
     no.className = 'no';
-    no.textContent = k + 1;
+    no.textContent = i + 1;
     li.append(no, h.text);
-    kifuEl.appendChild(li);
+    k.appendChild(li);
   });
-  kifuEl.scrollTop = kifuEl.scrollHeight;
-
-  const lastEl = document.getElementById('last-move');
-  lastEl.replaceChildren();
-  const n = state.history.length;
-  lastEl.classList.toggle('empty', n === 0);
-  if (n === 0) {
-    lastEl.textContent = '開始局面';
-  } else {
-    const no = document.createElement('span');
-    no.className = 'no';
-    no.textContent = `${n}手目`;
-    lastEl.append(no, state.history[n - 1].text);
-  }
-  document.getElementById('btn-undo').disabled = state.history.length === 0;
+  $('btn-undo').disabled = app.history.length === 0;
 }
 
-// ---- 操作 ----
-function refresh() {
-  state.legal = S.legalMoves(state.pos);
-  state.selected = null;
-  render();
+function setMessage(text, kind = '') {
+  const m = $('message');
+  m.className = 'message' + (kind ? ' ' + kind : '');
+  m.replaceChildren();
+  if (typeof text === 'string') m.textContent = text;
+  else m.append(...text);
 }
 
-function play(move) {
-  const prev = state.history.length ? state.history[state.history.length - 1].move : null;
-  const text = S.moveToKifu(state.pos, move, prev, state.legal);
-  state.history.push({ pos: state.pos, move, text });
-  state.pos = S.applyMove(state.pos, move);
-  refresh();
+function lastMoveMessage() {
+  const n = app.history.length;
+  if (n === 0) return setMessage('開始局面', 'muted');
+  const no = Object.assign(document.createElement('span'), { className: 'no', textContent: `${n}手目` });
+  setMessage([no, app.history[n - 1].text]);
+}
+
+function pushMove(move) {
+  const text = S.moveToKifu(app.pos, move, lastMove(), app.legal);
+  app.history.push({ pos: app.pos, move, text });
+  app.pos = S.applyMove(app.pos, move);
+  app.legal = S.legalMoves(app.pos);
+  app.selected = null;
 }
 
 function onSquare(i) {
-  if (state.pendingPromote) return;
-  const sel = state.selected;
-  const p = state.pos.board[i];
+  if (app.busy || app.pendingPromote || app.mode === 'home') return;
+  if (app.mode === 'review' && !app.session.myTurn) return;
+  const sel = app.selected;
+  const p = app.pos.board[i];
   if (sel && targets().has(i)) {
-    const cands = state.legal.filter((m) =>
+    const cands = app.legal.filter((m) =>
       m.to === i && (sel.kind === 'board' ? m.from === sel.sq : (m.drop && m.piece === sel.piece)),
     );
-    if (cands.length === 1) play(cands[0]);
+    if (cands.length === 1) userMove(cands[0]);
     else askPromote(cands);
     return;
   }
-  if (p && p.c === state.pos.turn && !(sel?.kind === 'board' && sel.sq === i)) {
-    state.selected = { kind: 'board', sq: i };
-  } else {
-    state.selected = null;
-  }
+  if (p && p.c === app.pos.turn && !(sel?.kind === 'board' && sel.sq === i)) app.selected = { kind: 'board', sq: i };
+  else app.selected = null;
   render();
 }
 
 function onHand(c, t) {
-  if (state.pendingPromote || c !== state.pos.turn) return;
-  const same = state.selected?.kind === 'hand' && state.selected.piece === t;
-  state.selected = same ? null : { kind: 'hand', piece: t };
+  if (app.busy || app.pendingPromote || c !== app.pos.turn) return;
+  if (app.mode === 'review' && !app.session.myTurn) return;
+  const same = app.selected?.kind === 'hand' && app.selected.piece === t;
+  app.selected = same ? null : { kind: 'hand', piece: t };
   render();
 }
 
 function askPromote(cands) {
   const yes = cands.find((m) => m.promote);
   const no = cands.find((m) => !m.promote);
-  state.pendingPromote = { yes, no };
-  const c = state.pos.turn;
-  const by = document.getElementById('btn-promote');
-  const bn = document.getElementById('btn-nopromote');
-  by.replaceChildren(pieceEl(PROMOTED[yes.piece], S.SENTE));
-  bn.replaceChildren(pieceEl(no.piece, S.SENTE));
-  by.setAttribute('aria-label', '成る');
-  bn.setAttribute('aria-label', '成らない');
-  promoteEl.hidden = false;
+  app.pendingPromote = { yes, no };
+  $('btn-promote').replaceChildren(pieceEl(PROMOTED[yes.piece], S.SENTE));
+  $('btn-nopromote').replaceChildren(pieceEl(no.piece, S.SENTE));
+  $('promote').hidden = false;
 }
 
 function closePromote(move) {
-  promoteEl.hidden = true;
-  state.pendingPromote = null;
-  if (move) play(move);
-  else { state.selected = null; render(); }
+  $('promote').hidden = true;
+  app.pendingPromote = null;
+  if (move) userMove(move);
+  else { app.selected = null; render(); }
 }
 
-document.getElementById('btn-promote').addEventListener('click', () => closePromote(state.pendingPromote.yes));
-document.getElementById('btn-nopromote').addEventListener('click', () => closePromote(state.pendingPromote.no));
-document.getElementById('btn-promote-cancel').addEventListener('click', () => closePromote(null));
+function userMove(move) {
+  if (app.mode === 'free') {
+    pushMove(move);
+    render();
+    lastMoveMessage();
+  } else {
+    reviewAnswer(move);
+  }
+}
 
-document.getElementById('btn-undo').addEventListener('click', () => {
-  const h = state.history.pop();
+function startBoard(mode, bottom) {
+  app.mode = mode;
+  app.pos = S.initialPosition();
+  app.history = [];
+  app.legal = S.legalMoves(app.pos);
+  app.selected = null;
+  app.hint = null;
+  app.busy = false;
+  view.setBottom(bottom);
+  $('controls-free').hidden = mode !== 'free';
+  $('controls-review').hidden = mode !== 'review';
+  $('btn-again').hidden = true;
+  showScreen('game');
+}
+
+// ================= 自由に指す =================
+
+function startFree() {
+  app.session = null;
+  startBoard('free', S.SENTE);
+  $('game-title').textContent = '自由に指す';
+  render();
+  lastMoveMessage();
+}
+
+// ================= 本の復習 =================
+
+function chapterByKey(key) {
+  return key === 'sample/00' ? sampleTree() : app.books[key];
+}
+
+async function startReview(key) {
+  const tree = chapterByKey(key);
+  app.chapterKey = key;
+  const s = new R.Session(tree, key, app.stats);
+  app.session = s;
+  startBoard('review', s.me);
+  const ch = allChapters().find((c) => c.key === key);
+  $('game-title').textContent = `${ch.label}　${ch.title || ''}`;
+  render();
+  await reviewStep(s);
+}
+
+// 相手の番なら指して、自分の番まで進める
+async function reviewStep(s) {
+  while (!s.done && !s.myTurn) {
+    app.busy = true;
+    setMessage('相手の番…', 'muted');
+    await wait(450);
+    if (app.session !== s) return;
+    const { move } = s.opponentMove();
+    pushMove(move);
+    render();
+  }
+  app.busy = false;
+  if (s.done) return finishReview(s);
+  setMessage(s.tries === 0 ? '次の一手は？' : '違います。もう一度', s.tries === 0 ? 'ask' : 'wrong');
+}
+
+async function reviewAnswer(move) {
+  const s = app.session;
+  const res = s.answer(move);
+  if (res.result === 'correct') {
+    pushMove(move);
+    render();
+    if (!s.done) {
+      app.busy = true;
+      setMessage('正解', 'good');
+      await wait(350);
+    }
+    return reviewStep(s);
+  }
+  app.selected = null;
+  app.busy = true;
+  render();
+  if (res.refute) await showRefutation(res.refute, s);
+  if (app.session !== s) return;
+  if (res.result === 'retry') {
+    app.busy = false;
+    render();
+    setMessage(res.refute ? '本の失敗例です。もう一度' : '違います。もう一度', 'wrong');
+    return;
+  }
+  // 2回目も違った：正解を見せて進む
+  const node = res.node;
+  const m = R.moveFromUsi(app.pos, node.usi);
+  app.hint = m.drop ? { to: m.to, drop: m.piece } : { from: m.from, to: m.to };
+  render();
+  setMessage(`正解は ${node.kifu}`, 'wrong');
+  await wait(1500);
+  if (app.session !== s) return;
+  app.hint = null;
+  s.playCorrect();
+  pushMove(m);
+  render();
+  await wait(300);
+  return reviewStep(s);
+}
+
+// 失敗例の手から、本の咎め方を盤で流して、元に戻す
+async function showRefutation(line, s) {
+  const saved = { pos: app.pos, history: app.history, legal: app.legal };
+  app.history = [...app.history];
+  for (let k = 0; k < line.length; k++) {
+    if (app.session !== s) return;
+    const m = R.moveFromUsi(app.pos, line[k].usi);
+    if (!m) break;
+    pushMove(m);
+    render();
+    setMessage(k === 0 ? `${line[k].kifu} は本の失敗例` : `本では ${line[k].kifu}`, 'wrong');
+    await wait(k === 0 ? 900 : 800);
+  }
+  await wait(500);
+  Object.assign(app, saved);
+}
+
+function finishReview(s) {
+  const rec = s.record();
+  D.saveRecord(rec);
+  const miss = rec.moves.filter((m) => !m.ok).length;
+  setMessage(miss === 0 ? 'ノーミス！ この枝は終わりです' : `この枝は終わりです（${miss}手まちがえた）`, miss === 0 ? 'good' : 'muted');
+  $('btn-again').hidden = false;
+  // 記録をすぐ数え直して、送れるなら送る
+  D.loadRecords().then(({ records }) => { app.stats = R.aggregate(records, app.settings.learnedAfter); });
+  D.sendPending();
+}
+
+// ================= ボタン =================
+
+$('btn-free').addEventListener('click', startFree);
+$('btn-back').addEventListener('click', () => {
+  if (app.mode === 'review' && !app.session?.done && app.history.length && !confirm('途中でやめますか？（この回は記録しません）')) return;
+  // テスト用：次の正解の手（usi）
+window.__next = () => app.session?.correctNode()?.usi;
+
+goHome();
+});
+$('btn-again').addEventListener('click', () => startReview(app.chapterKey));
+$('btn-undo').addEventListener('click', () => {
+  const h = app.history.pop();
   if (!h) return;
-  state.pos = h.pos;
-  refresh();
+  app.pos = h.pos;
+  app.legal = S.legalMoves(app.pos);
+  app.selected = null;
+  render();
+  lastMoveMessage();
 });
-document.getElementById('btn-reset').addEventListener('click', () => {
-  if (state.history.length && !confirm('最初の局面に戻しますか？')) return;
-  state.pos = S.initialPosition();
-  state.history = [];
-  refresh();
+$('btn-reset').addEventListener('click', () => {
+  if (app.history.length && !confirm('最初の局面に戻しますか？')) return;
+  startFree();
+});
+$('btn-promote').addEventListener('click', () => closePromote(app.pendingPromote.yes));
+$('btn-nopromote').addEventListener('click', () => closePromote(app.pendingPromote.no));
+$('btn-promote-cancel').addEventListener('click', () => closePromote(null));
+
+const sheet = $('kifu-sheet');
+document.querySelectorAll('.btn-kifu').forEach((b) => b.addEventListener('click', () => {
+  sheet.hidden = false;
+  $('kifu').scrollTop = $('kifu').scrollHeight;
+}));
+$('btn-kifu-close').addEventListener('click', () => { sheet.hidden = true; });
+sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.hidden = true; });
+
+const keySheet = $('key-sheet');
+$('btn-key').addEventListener('click', () => {
+  $('key-status').textContent = D.hasToken() ? '鍵は保存されています（入れ直すこともできます）' : '';
+  keySheet.hidden = false;
+});
+$('btn-key-close').addEventListener('click', () => { keySheet.hidden = true; });
+keySheet.addEventListener('click', (e) => { if (e.target === keySheet) keySheet.hidden = true; });
+$('btn-key-save').addEventListener('click', async () => {
+  const v = $('key-input').value.trim();
+  if (!v) return;
+  D.setToken(v);
+  $('key-input').value = '';
+  $('key-status').textContent = '読み込み中…';
+  await loadAll();
+  const n = Object.keys(app.books).length;
+  $('key-status').textContent = `読み込みました（本の章：${n}）`;
 });
 
-const sheetEl = document.getElementById('kifu-sheet');
-document.getElementById('btn-kifu').addEventListener('click', () => {
-  sheetEl.hidden = false;
-  kifuEl.scrollTop = kifuEl.scrollHeight;
-});
-document.getElementById('btn-kifu-close').addEventListener('click', () => { sheetEl.hidden = true; });
-sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) sheetEl.hidden = true; });
+// テスト用：次の正解の手（usi）
+window.__next = () => app.session?.correctNode()?.usi;
 
-buildStatic();
-refresh();
+goHome();
