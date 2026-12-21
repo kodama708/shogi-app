@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="将棋">
+<meta name="theme-color" content="#1d1a16">
+<title>将棋（仮）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <h1>将棋<span class="kari">（仮）</span></h1>
+    <div id="status" class="status"></div>
+  </header>
+
+  <section class="hand hand-gote" id="hand-gote" aria-label="後手の持ち駒"></section>
+
+  <section class="board-wrap">
+    <div class="files" aria-hidden="true"></div>
+    <div class="board-row">
+      <div id="board" class="board" role="grid" aria-label="将棋盤"></div>
+      <div class="ranks" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <section class="hand hand-sente" id="hand-sente" aria-label="先手の持ち駒"></section>
+
+  <nav class="controls">
+    <button id="btn-undo" type="button">一手戻す</button>
+    <button id="btn-reset" type="button">最初から</button>
+  </nav>
+
+  <section class="kifu-wrap">
+    <h2>棋譜</h2>
+    <ol id="kifu" class="kifu"></ol>
+  </section>
+</main>
+
+<div id="promote" class="promote" hidden>
+  <div class="promote-box">
+    <p>成りますか？</p>
+    <div class="promote-buttons">
+      <button type="button" id="btn-promote" class="piece-btn"></button>
+      <button type="button" id="btn-nopromote" class="piece-btn"></button>
+    </div>
+    <button type="button" id="btn-promote-cancel" class="cancel">やめる</button>
+  </div>
+</div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
