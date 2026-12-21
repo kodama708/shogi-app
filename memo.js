@@ -30,6 +30,7 @@ export function normalize(text) {
     .replace(/☗/g, '▲').replace(/☖/g, '△')
     .replace(/龍/g, '竜').replace(/王/g, '玉')
     .replace(/仝/g, '同')
+    .replace(/[１-９][一二三四五六七八九]同/g, '同') // 本の「７五同歩」の書き方
     .replace(/[\s　]/g, '');
 }
 
@@ -61,7 +62,7 @@ function tokenize(body) {
   while ((m = re.exec(body))) {
     if (m[1] !== undefined) {
       const a = m[1].trim();
-      const fig = a.match(/^(第\S+図)/);
+      const fig = a.match(/^(\S+図)/); // 第1図、問7B図、問8解答図 など
       const page = a.match(/p\s*(\d+)/);
       out.push({ note: true, fig: fig ? fig[1] : null, page: page ? +page[1] : null });
     } else {
