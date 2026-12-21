@@ -52,5 +52,14 @@ check('四間飛車側がない', err(`# 1巻 第3章\n本線: ▲７六歩`).in
 // 1手目から手番を間違えたときも分かる
 check('変化の手番違い', err(memo.replace('変化Aの5手目から','変化Aの6手目から')).includes('変化B 6手目） ▲４八玉：この手は後手(△)の番のはず'), true);
 
+// 居飛車番の印 {居飛車番}
+{ const r = memoToTree(`# 1巻 第4章 試し\n四間飛車側: 先手\n本線: ▲７六歩 △３四歩{居飛車番} ▲６六歩 △８四歩\n失敗1（本線の2手目から）: △８四歩 ▲６六歩`);
+  const n2 = r.tree.root[0].children;
+  check('居飛車番は quiz', n2.map(n => [n.kifu, n.kind, n.quiz ?? null]), [['△３四歩','main',true],['△８四歩','mistake',null]]);
+  check('印のない手に quiz はつかない', r.tree.root[0].quiz ?? null, null);
+  check('項目の並び', Object.keys(n2[0]), ['id','usi','kifu','kind','quiz','page','children']); }
+check('四間飛車側の手に居飛車番', err(`# 1巻 第4章\n四間飛車側: 先手\n本線: ▲７六歩{居飛車番}`).includes('居飛車側の手にだけ'), true);
+check('知らない印', err(`# 1巻 第4章\n四間飛車側: 先手\n本線: ▲７六歩 △３四歩{居飛車}`).includes('分からない印'), true);
+
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

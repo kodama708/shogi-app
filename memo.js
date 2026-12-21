@@ -11,6 +11,7 @@
 // - [第1図 p13] は直前の手につく図。[p13] だけならそこからページが変わる
 // - 「〜の N手目から」の N は、初手から数えた手数。その手が新しい分岐の最初の手になる
 // - 失敗の最初の手が本の失敗例、そのあとが咎め方
+// - 居飛車番の問題の手は、手のすぐ後ろに {居飛車番} と書く（例：△７七角成{居飛車番}）。木では quiz: true になる
 
 import * as S from './shogi.js';
 
@@ -64,7 +65,14 @@ function tokenize(body) {
       const page = a.match(/p\s*(\d+)/);
       out.push({ note: true, fig: fig ? fig[1] : null, page: page ? +page[1] : null });
     } else {
-      out.push({ move: m[2].trim() });
+      let t = m[2].trim();
+      let quiz = false, badMark = null;
+      const q = t.match(/[{｛]\s*([^}｝]*?)\s*[}｝]\s*$/);
+      if (q) {
+        if (q[1] === '居飛車番') quiz = true; else badMark = q[0];
+        t = t.slice(0, q.index).trim();
+      }
+      out.push({ move: t, quiz, badMark });
     }
   }
   return out;
@@ -174,6 +182,12 @@ export function memoToTree(memoText, old = null) {
         continue;
       }
       const where = `${lineNo}（${name} ${moveNo}手目）`;
+      if (tok.badMark) throw new MemoError(`${where} ${tok.move}：「${tok.badMark}」は分からない印（使えるのは {居飛車番} だけ）`);
+      if (tok.quiz) {
+        const sideTurn = meta.side === 'sente' ? S.SENTE : S.GOTE;
+        if (!meta.side) throw new MemoError(`${lineNo}：{居飛車番} より前に「四間飛車側: 先手/後手」の行が要る`);
+        if (pos.turn === sideTurn) throw new MemoError(`${where} ${tok.move}：{居飛車番} は居飛車側の手にだけつける（これは四間飛車側の手）`);
+      }
       const { move, warning } = findMove(pos, tok.move, prev, where);
       if (warning) warnings.push(warning);
       const usi = toUsi(move);
@@ -183,7 +197,10 @@ export function memoToTree(memoText, old = null) {
         let kind = 'main';
         if (name !== '本線') kind = (first && isMistake) ? 'mistake' : 'variation';
         const id = oldIndex.get(path) || `n${nextId++}`;
-        node = { id, usi, kifu: S.moveToKifu(pos, move, prev), kind, page, children: [] };
+        node = { id, usi, kifu: S.moveToKifu(pos, move, prev), kind };
+        if (tok.quiz) node.quiz = true;
+        node.page = page;
+        node.children = [];
         Object.defineProperty(node, '_move', { value: move, enumerable: false });
         siblings.push(node);
       } else if (first && base) {
