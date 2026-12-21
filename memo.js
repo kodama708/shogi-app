@@ -105,6 +105,12 @@ function findMove(pos, text, prevMove, where) {
   }
   const sameDest = named.filter((x) => x.k.slice(1, 3) === want.slice(1, 3) || x.k.includes(want.slice(1, 3))).map((x) => x.k);
   const hint = sameDest.length ? `（同じマスへ行ける手：${sameDest.slice(0, 6).join(' ')}）` : '';
+  // 本の「直」（まっすぐ1マス前に進む）で決める
+  if (near.length > 1 && /直/.test(normalize(text))) {
+    const fwd = pos.turn === S.SENTE ? -1 : 1;
+    const st = near.filter((x) => !x.m.drop && S.fileOf(x.m.from) === S.fileOf(x.m.to) && S.rankOf(x.m.to) - S.rankOf(x.m.from) === fwd);
+    if (st.length === 1) return { move: st[0].m, warning: null };
+  }
   if (near.length > 1) throw new MemoError(`${where} ${text}：どの駒か決まらない${hint}`);
   throw new MemoError(`${where} ${text}：この局面では指せない${hint}`);
 }

@@ -38,6 +38,10 @@ check('注意なし', warnings, []);
 { const r = memoToTree(`# 1巻 第2章\n四間飛車側: 後手\n本線: ▲7六歩 △3四歩 ▲2二角成 △2二同銀`);
   check('「２二同銀」の書き方', [line(r.tree.root), r.warnings], ['▲７六歩 △３四歩 ▲２二角成 △同　銀', []]); }
 
+{ const r = memoToTree(`# 1巻 第5章\n四間飛車側: 先手\n本線: ▲７六歩 △３四歩 ▲６六歩 △６二銀 ▲６八飛 △４二玉 ▲４八玉 △３二玉 ▲３八玉 △５二金右 ▲２八玉 △４二金直`);
+  let n = r.tree.root[0]; while (n.children.length) n = n.children[0];
+  check('本の「金直」', [n.usi, r.warnings.length], ['4a4b', 0]); }
+
 // 間違いを見つける
 check('指せない手', err(`# 1巻 第3章\n四間飛車側: 先手\n本線: ▲７六歩 △３四歩 ▲５七銀`).includes('3手目） ▲５七銀：この局面では指せない'), true);
 check('手番違い', err(`# 1巻 第3章\n四間飛車側: 先手\n本線: ▲７六歩 ▲２六歩`).includes('後手(△)の番のはず'), true);
