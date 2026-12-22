@@ -68,5 +68,8 @@ check('変化の手番違い', err(memo.replace('変化Aの5手目から','変�
 check('四間飛車側の手に居飛車番', err(`# 1巻 第4章\n四間飛車側: 先手\n本線: ▲７六歩{居飛車番}`).includes('居飛車側の手にだけ'), true);
 check('知らない印', err(`# 1巻 第4章\n四間飛車側: 先手\n本線: ▲７六歩 △３四歩{居飛車}`).includes('分からない印'), true);
 
+{ const t = memoToTree(`# 1巻 第2章\n四間飛車側: 先手\n本線: ▲７六歩{問1} △３四歩{居飛車番}{問2} ▲６六歩`).tree;
+  const [x] = t.root, [y] = x.children, [z] = y.children;
+  check('問番号の印', [[x.kifu, x.q, x.quiz], [y.kifu, y.q, y.quiz], [z.kifu, z.q]], [['▲７六歩', 1, null], ['△３四歩', 2, true], ['▲６六歩', null]]); }
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);
