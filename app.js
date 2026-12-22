@@ -153,7 +153,7 @@ function render() {
     k.appendChild(li);
   });
   $('btn-undo').disabled = app.history.length === 0;
-  $('btn-why').hidden = !(app.mode === 'review' && app.session?.misses.length && engineReady());
+  $('btn-why').hidden = !(app.mode === 'review' && app.session?.misses.length);
   renderQuestionFlow();
 }
 
@@ -398,6 +398,7 @@ function openWhy(i) {
   $('why-sheet').hidden = false;
   renderWhy(s);
   const miss = s.misses[i];
+  if (!engineReady()) return;
   if (!miss.result && !miss.running) runWhy(s, miss);
 }
 
@@ -418,6 +419,12 @@ async function runWhy(s, miss) {
   show();
 }
 
+// その問題の「本の狙い」（ある章だけ）
+function aimOf(s, miss) {
+  const q = miss.q ?? s.start.name?.replace(/^問/, '');
+  return q ? s.tree.aims?.[q] : null;
+}
+
 const missName = (m) => (m.q ? `問${m.q}` : `${m.no}手目`);
 
 function renderWhy(s) {
@@ -435,6 +442,16 @@ function renderWhy(s) {
   const body = $('why-body');
   body.replaceChildren();
   const moves = [...miss.wrong, miss.book];
+  const aim = aimOf(s, miss);
+  if (aim) {
+    const box = el('div', 'why-aim');
+    box.append(el('div', 'why-kind', `本の狙い${miss.q ? `（問${miss.q}）` : ''}`), el('p', '', aim));
+    body.append(box);
+  }
+  if (!engineReady()) {
+    body.append(el('p', 'why-note', 'いまはエンジンを使えないので、手の比較は出せません。アプリを開き直すと使えることがあります。'));
+    return;
+  }
   if (miss.result) {
     const book = miss.result[miss.result.length - 1];
     const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine));

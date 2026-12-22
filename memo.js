@@ -13,6 +13,7 @@
 // - 失敗の最初の手が本の失敗例、そのあとが咎め方
 // - 居飛車番の問題の手は、手のすぐ後ろに {居飛車番} と書く（例：△７七角成{居飛車番}）。木では quiz: true になる
 // - 本の問題の答えの手には {問12} と書ける（続けて書ける：△８二飛{居飛車番}{問12}）。木では q: 12 になる
+// - 「狙い 問12: …」の行に、その問題の手の理由を自分の言葉で短く書ける（本の文章は写さない）。木では aims になる
 //
 // 途中の局面から始める章（初手からの手順がないもの）は、問題図ごとに「局面」の行と盤を書く：
 //   局面 問212 p250: △２四桂まで
@@ -185,6 +186,7 @@ function findMove(pos, text, prevMove, where) {
 
 // メモの文字 → 手順の木。old（前に作った木）があれば、同じ手には同じ番号をつけ直す
 export function memoToTree(memoText, old = null) {
+  const aims = {};       // 問題番号 → 本の狙い（自分の言葉の要点）
   const meta = { book: '四間飛車を指しこなす本', volume: null, chapter: null, title: '', side: null };
   let lines = {};        // 手順の名前 → その手順の各手のノード（1手目から）
   let root = [];
@@ -230,6 +232,13 @@ export function memoToTree(memoText, old = null) {
     const lineNo = `メモ ${li + 1}行目`;
     if (!line || line.startsWith('//')) return;
     if (parseHeader(line, meta)) return;
+    const aim = line.match(/^狙い\s*問\s*(\d+)\s*[:：]\s*(.*)$/);
+    if (aim) {
+      if (!aim[2]) throw new MemoError(`${lineNo}：狙いの文がない`);
+      if (aims[aim[1]]) throw new MemoError(`${lineNo}：問${aim[1]}の狙いがもう一つある`);
+      aims[aim[1]] = aim[2];
+      return;
+    }
     let name, base = null, startAt = 1, page = null, body;
     let m;
     if ((m = line.match(/^局面\s+(\S+)\s*(?:p\s*(\d+))?\s*[:：]\s*([▲△☗☖]\S+?)\s*まで$/))) {
@@ -356,7 +365,13 @@ export function memoToTree(memoText, old = null) {
   const tree = {
     book: meta.book, volume: meta.volume, chapter: meta.chapter, title: meta.title,
     side: meta.side, start: starts.length ? 'positions' : 'startpos', nextId,
+    ...(Object.keys(aims).length ? { aims } : {}),
     ...(starts.length ? { starts, root: [] } : { root }),
   };
+  const known = new Set(starts.map((s) => s.name.replace(/^問/, '')));
+  const collect = (ns) => ns.forEach((n) => { if (n.q) known.add(String(n.q)); collect(n.children); });
+  collect(root);
+  starts.forEach((s) => collect(s.root));
+  for (const q of Object.keys(aims)) if (!known.has(q)) throw new MemoError(`狙い 問${q}：この章にその問題がない`);
   return { tree, warnings };
 }

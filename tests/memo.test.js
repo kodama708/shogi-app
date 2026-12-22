@@ -71,5 +71,10 @@ check('知らない印', err(`# 1巻 第4章\n四間飛車側: 先手\n本線: �
 { const t = memoToTree(`# 1巻 第2章\n四間飛車側: 先手\n本線: ▲７六歩{問1} △３四歩{居飛車番}{問2} ▲６六歩`).tree;
   const [x] = t.root, [y] = x.children, [z] = y.children;
   check('問番号の印', [[x.kifu, x.q, x.quiz], [y.kifu, y.q, y.quiz], [z.kifu, z.q]], [['▲７六歩', 1, null], ['△３四歩', 2, true], ['▲６六歩', null]]); }
+{ const base = '# 1巻 第2章\n四間飛車側: 先手\n本線: ▲７六歩{問1}\n';
+  check('本の狙い', memoToTree(base + '狙い 問1: 角の道を開ける').tree.aims, { 1: '角の道を開ける' });
+  check('狙いがない章は今までと同じ', 'aims' in memoToTree(base).tree, false);
+  check('ない問題の狙いは止まる', err(base + '狙い 問9: あ').includes('問9'), true);
+  check('同じ問題に2つは書けない', err(base + '狙い 問1: あ\n狙い 問1: い').includes('もう一つ'), true); }
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

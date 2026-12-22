@@ -302,6 +302,8 @@ body { position: fixed; inset: 0; }
 .why-tabs button { flex: none; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 16px; border: 1px solid #4a4136; background: none; color: var(--muted); }
 .why-tabs button.on { background: var(--accent); border-color: var(--accent); color: #1d1a16; font-weight: bold; }
 .why-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; }
+.why-aim { background: #3a3229; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; }
+.why-aim p { margin: 4px 0 0; font-size: 16px; line-height: 1.7; }
 .why-verdict { margin: 4px 0 10px; font-size: 16px; font-weight: bold; line-height: 1.5; }
 .why-card { border: 1px solid #4a4136; border-left: 4px solid #ff8a7a; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .why-card.book { border-left-color: #8fd18a; }
