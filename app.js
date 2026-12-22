@@ -176,6 +176,7 @@ function render() {
     k.appendChild(li);
   });
   $('btn-undo').disabled = app.history.length === 0;
+  $('btn-look').disabled = app.history.length === 0;
   $('btn-why').hidden = !(app.mode === 'review' && app.session?.misses.length);
   renderQuestionFlow();
 }
@@ -220,7 +221,7 @@ function pushMove(move) {
 }
 
 function onSquare(i) {
-  if (app.busy || app.pendingPromote || app.mode === 'home' || app.mode === 'why') return;
+  if (app.busy || app.pendingPromote || ['home', 'why', 'look'].includes(app.mode)) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const sel = app.selected;
   const p = app.pos.board[i];
@@ -238,7 +239,7 @@ function onSquare(i) {
 }
 
 function onHand(c, t) {
-  if (app.busy || app.pendingPromote || app.mode === 'why' || c !== app.pos.turn) return;
+  if (app.busy || app.pendingPromote || ['why', 'look'].includes(app.mode) || c !== app.pos.turn) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const same = app.selected?.kind === 'hand' && app.selected.piece === t;
   app.selected = same ? null : { kind: 'hand', piece: t };
@@ -286,6 +287,8 @@ function startBoard(mode, bottom, start = null) {
   $('controls-free').hidden = mode !== 'free';
   $('controls-review').hidden = mode !== 'review';
   $('controls-why').hidden = true;
+  $('controls-look').hidden = true;
+  look = null;
   $('btn-again').hidden = true;
   $('btn-first').hidden = true;
   showScreen('game');
@@ -436,6 +439,60 @@ function finishReview(s) {
   D.loadRecords().then(({ records }) => countRecords(records));
   D.sendPending();
 }
+
+// ================= 戻って見る（見るだけ。答えや記録は変わらない） =================
+
+let look = null; // { n: 見ている手数, saved: 帰る先 }
+
+function openLook() {
+  if (app.mode !== 'review' || app.busy || !app.history.length) return;
+  const m = $('message');
+  look = {
+    n: app.history.length - 1,
+    saved: { pos: app.pos, history: app.history, legal: app.legal, good: app.good },
+    message: { className: m.className, nodes: [...m.childNodes] },
+  };
+  app.mode = 'look';
+  app.selected = null;
+  app.good = null;
+  $('controls-review').hidden = true;
+  $('controls-look').hidden = false;
+  showLook();
+}
+
+function moveLook(d) {
+  if (!look) return;
+  look.n = Math.max(0, look.n + d);
+  if (look.n >= look.saved.history.length) closeLook();
+  else showLook();
+}
+
+function showLook() {
+  const all = look.saved.history;
+  app.pos = all[look.n].pos;
+  app.history = all.slice(0, look.n);
+  app.legal = S.legalMoves(app.pos);
+  render();
+  $('btn-look-prev').disabled = look.n === 0;
+  setMessage([el('span', 'no', `見直し中 ${look.n}/${all.length}手`), look.n ? all[look.n - 1].text : app.startLast?.text || '開始局面']);
+}
+
+function closeLook() {
+  if (!look) return;
+  const { saved, message } = look;
+  look = null;
+  Object.assign(app, saved, { mode: 'review' });
+  $('controls-look').hidden = true;
+  $('controls-review').hidden = false;
+  render();
+  $('message').className = message.className;
+  $('message').replaceChildren(...message.nodes);
+}
+
+$('btn-look').addEventListener('click', openLook);
+$('btn-look-prev').addEventListener('click', () => moveLook(-1));
+$('btn-look-next').addEventListener('click', () => moveLook(1));
+$('btn-look-back').addEventListener('click', closeLook);
 
 // ================= なぜ？（間違えた手と本の手を比べる） =================
 
