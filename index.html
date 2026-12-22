@@ -14,18 +14,36 @@
 </head>
 <body>
 
-<!-- メニュー -->
+<!-- ホーム（入口だけ） -->
 <main class="app" id="screen-home">
   <header class="top">
     <h1>将棋<span class="kari">（仮）</span></h1>
+    <button id="btn-key" type="button" class="key-btn">鍵</button>
   </header>
-  <button id="btn-continue" type="button" class="continue" hidden></button>
-  <div id="data-note" class="data-note"></div>
-  <ul id="chapters" class="chapters"></ul>
-  <nav class="controls">
-    <button id="btn-free" type="button">自由に指す</button>
-    <button id="btn-key" type="button">鍵</button>
+  <div class="data-note"></div>
+  <nav class="entries">
+    <button id="btn-continue" type="button" class="entry continue" hidden></button>
+    <button id="btn-review" type="button" class="entry">
+      <span class="entry-name">本の復習</span>
+      <span class="entry-sub" id="review-sub"></span>
+      <span class="ch-bar" id="review-bar"></span>
+    </button>
+    <button id="btn-free" type="button" class="entry">
+      <span class="entry-name">研究</span>
+      <span class="entry-sub">盤を自由に動かす</span>
+    </button>
   </nav>
+</main>
+
+<!-- 章を選ぶ画面 -->
+<main class="app" id="screen-chapters" hidden>
+  <header class="top">
+    <button id="btn-chapters-back" type="button" class="back">‹ ホーム</button>
+  </header>
+  <h2 class="page-title">本の復習</h2>
+  <nav id="volumes" class="volumes"></nav>
+  <div class="data-note"></div>
+  <ul id="chapters" class="chapters"></ul>
 </main>
 
 <!-- 盤の画面（復習・自由に指す） -->

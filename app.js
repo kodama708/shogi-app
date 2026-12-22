@@ -11,7 +11,7 @@ const el = (tag, cls, text) => Object.assign(document.createElement(tag), { clas
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const app = {
-  mode: 'home',          // 'home' | 'free' | 'review'
+  mode: null,            // 'home' | 'chapters' | 'free' | 'review' | 'look' | 'why'
   books: {},
   records: [],
   stats: new Map(),
@@ -25,6 +25,8 @@ const app = {
   busy: false,           // 相手の手や咎め方を流している間は触れない
   session: null,
   chapterKey: null,
+  volume: null,          // 章の画面で開いている巻
+  back: 'home',          // 盤から「戻る」先
   startLast: null,       // 問題図の最後の手 { to, text }（初手から始まるときは null）
   pendingPromote: null,
 };
@@ -51,74 +53,98 @@ function progressBar(sum) {
   return bar;
 }
 
-function renderHome(note) {
+// ホームと章の画面を、今のデータで描き直す
+function renderMenus(note) {
   const chs = allChapters().map((c) => ({ ...c, sum: R.chapterSummary(c.tree, c.key, app.stats) }));
-
-  // 続きから
   const go = R.continueFrom(chs.map((c) => ({ key: c.key, left: c.sum.total - c.sum.learned })), app.records);
-  const cont = $('btn-continue');
-  cont.hidden = !go;
-  if (go) {
-    const c = chs.find((x) => x.key === go.key);
-    const line = el('span', 'ch-head');
-    line.append(el('span', 'ch-name', c.label), el('span', 'ch-title', c.title || ''));
-    cont.replaceChildren(el('span', 'cont-kind', go.first ? 'はじめる' : '続きから'), line, el('span', 'cont-sum', `覚えた ${c.sum.learned}／${c.sum.total}`));
-    cont.onclick = () => startReview(c.key);
-  }
+  renderHome(chs, go);
+  renderChapters(chs, go);
 
-  // 章の一覧（巻ごと）
-  const ul = $('chapters');
-  ul.replaceChildren();
-  for (const v of [...new Set(chs.map((c) => c.volume))]) {
-    const inVol = chs.filter((c) => c.volume === v);
-    const n = (k) => inVol.reduce((a, c) => a + c.sum[k], 0);
-    const head = el('li', 'vol');
-    head.append(el('span', '', `${v}巻`), el('span', 'vol-sum', `覚えた ${n('learned')}／${n('total')}`));
-    ul.append(head);
-    for (const ch of inVol) {
-      const { sum } = ch;
-      const b = Object.assign(el('button', 'chapter'), { type: 'button' });
-      const line = el('span', 'ch-head');
-      line.append(el('span', 'ch-name', ch.name), el('span', 'ch-title', ch.title || ''));
-      if (sum.lastWrong) line.append(el('span', 'ch-wrong', `まちがい ${sum.lastWrong}`));
-      line.append(el('span', 'ch-sum', sum.learned === sum.total ? '覚えた' : `${sum.learned}／${sum.total}`));
-      b.append(line, progressBar(sum));
-      b.addEventListener('click', () => startReview(ch.key));
-      const li = el('li');
-      li.append(b);
-      ul.append(li);
-    }
-  }
   const pend = D.pendingCount();
   const notes = [];
   if (!D.hasToken()) notes.push('鍵がまだ入っていないので、本の章は読めません');
   else if (chs.length === 0) notes.push('本の章はまだありません');
   if (note) notes.push(note);
   if (pend) notes.push(`まだ送っていない記録が ${pend} 件あります`);
-  $('data-note').textContent = notes.join('\n');
+  setNote(notes.join('\n'));
+}
+
+function setNote(text) {
+  document.querySelectorAll('.data-note').forEach((d) => { d.textContent = text; });
+}
+
+function renderHome(chs, go) {
+  const cont = $('btn-continue');
+  cont.hidden = !go;
+  if (go) {
+    const c = chs.find((x) => x.key === go.key);
+    cont.replaceChildren(
+      el('span', 'entry-kind', go.first ? 'はじめる' : '続きから'),
+      el('span', 'entry-name', c.title || c.label),
+      el('span', 'entry-sub', `${c.label}　覚えた ${c.sum.learned}／${c.sum.total}`),
+    );
+    cont.onclick = () => startReview(c.key, null, 'home');
+  }
+  const sum = { total: 0, learned: 0, learning: 0, lastWrong: 0 };
+  for (const c of chs) for (const k in sum) sum[k] += c.sum[k];
+  $('btn-review').disabled = !chs.length;
+  const sub = $('review-sub');
+  sub.replaceChildren(`覚えた ${sum.learned}／${sum.total}`);
+  if (sum.lastWrong) sub.append(el('span', 'ch-wrong', `まちがい ${sum.lastWrong}`));
+  $('review-bar').replaceChildren(...progressBar(sum).childNodes);
+}
+
+function renderChapters(chs, go) {
+  const vols = [...new Set(chs.map((c) => c.volume))];
+  // はじめに開くのは、続きの章がある巻
+  if (!vols.includes(app.volume)) app.volume = chs.find((c) => c.key === go?.key)?.volume ?? null;
+  $('volumes').replaceChildren(...vols.map((v) => {
+    const inVol = chs.filter((c) => c.volume === v);
+    const n = (k) => inVol.reduce((a, c) => a + c.sum[k], 0);
+    const b = Object.assign(el('button', v === app.volume ? 'on' : ''), { type: 'button' });
+    b.append(el('span', '', `${v}巻`), el('span', 'vol-sum', `${n('learned')}／${n('total')}`));
+    b.addEventListener('click', () => { app.volume = v; renderChapters(chs, go); $('chapters').scrollTop = 0; });
+    return b;
+  }));
+  $('chapters').replaceChildren(...chs.filter((c) => c.volume === app.volume).map((ch) => {
+    const { sum } = ch;
+    const b = Object.assign(el('button', 'chapter'), { type: 'button' });
+    const line = el('span', 'ch-head');
+    line.append(el('span', 'ch-no', ch.name), el('span', 'ch-title', ch.title || ''));
+    if (sum.lastWrong) line.append(el('span', 'ch-wrong', `まちがい ${sum.lastWrong}`));
+    line.append(el('span', 'ch-sum', sum.learned === sum.total ? '覚えた' : `${sum.learned}／${sum.total}`));
+    b.append(line, progressBar(sum));
+    b.addEventListener('click', () => startReview(ch.key));
+    const li = el('li');
+    li.append(b);
+    return li;
+  }));
 }
 
 async function loadAll() {
-  if (app.mode === 'home') $('data-note').textContent = '読み込み中…';
+  const inMenu = () => app.mode === 'home' || app.mode === 'chapters';
+  if (inMenu()) setNote('読み込み中…');
   const [{ books, note: n1 }, settings] = await Promise.all([D.loadBooks(), D.loadSettings()]);
   app.books = books;
   app.settings = settings;
   await D.sendPending();
   const { records, note: n2 } = await D.loadRecords();
   countRecords(records);
-  if (app.mode === 'home') renderHome(D.hasToken() ? (n1 || n2) : n2);
+  if (inMenu()) renderMenus(D.hasToken() ? (n1 || n2) : n2);
 }
 
 function showScreen(name) {
-  $('screen-home').hidden = name !== 'home';
-  $('screen-game').hidden = name === 'home';
+  for (const n of ['home', 'chapters', 'game']) $(`screen-${n}`).hidden = n !== name;
 }
 
-function goHome() {
-  app.mode = 'home';
+// ホームか章の画面へ。盤から戻ったときは、データも読み直す
+function goMenu(name) {
+  const reload = app.mode !== 'home' && app.mode !== 'chapters';
+  app.mode = name;
   app.session = null;
-  showScreen('home');
-  renderHome();
+  showScreen(name);
+  if (!reload) return;
+  renderMenus();
   loadAll();
 }
 
@@ -221,7 +247,7 @@ function pushMove(move) {
 }
 
 function onSquare(i) {
-  if (app.busy || app.pendingPromote || ['home', 'why', 'look'].includes(app.mode)) return;
+  if (app.busy || app.pendingPromote || ['home', 'chapters', 'why', 'look'].includes(app.mode)) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const sel = app.selected;
   const p = app.pos.board[i];
@@ -272,6 +298,11 @@ function userMove(move) {
   }
 }
 
+function setBack(name) {
+  app.back = name;
+  $('btn-back').textContent = name === 'home' ? '‹ ホーム' : '‹ 章を選ぶ';
+}
+
 function startBoard(mode, bottom, start = null) {
   app.mode = mode;
   app.pos = start ? start.pos : S.initialPosition();
@@ -297,9 +328,10 @@ function startBoard(mode, bottom, start = null) {
 // ================= 自由に指す =================
 
 function startFree() {
+  setBack('home');
   app.session = null;
   startBoard('free', S.SENTE);
-  $('game-title').textContent = '自由に指す';
+  $('game-title').textContent = '研究';
   render();
   lastMoveMessage();
 }
@@ -314,7 +346,9 @@ function countRecords(records) {
 }
 
 // leaf を渡すと、その枝を初手から（「初手から」ボタン）
-async function startReview(key, leaf = null) {
+// back：「戻る」で帰る画面
+async function startReview(key, leaf = null, back = 'chapters') {
+  setBack(back);
   const tree = app.books[key];
   app.chapterKey = key;
   const s = new R.Session(tree, key, app.stats, Math.random, leaf ? { leaf } : { known: app.known });
@@ -647,11 +681,13 @@ $('btn-why-back').addEventListener('click', closeReplay);
 $('btn-free').addEventListener('click', startFree);
 $('btn-back').addEventListener('click', () => {
   if (app.mode === 'why') { closeReplay(); return; }
-  if (app.mode === 'review' && !app.session?.done && app.history.length && !confirm('途中でやめますか？（この回は記録しません）')) return;
-  goHome();
+  if (['review', 'look'].includes(app.mode) && !app.session?.done && (look || app.history.length) && !confirm('途中でやめますか？（この回は記録しません）')) return;
+  goMenu(app.back);
 });
-$('btn-first').addEventListener('click', () => startReview(app.chapterKey, app.session.target.leaf));
-$('btn-again').addEventListener('click', () => startReview(app.chapterKey));
+$('btn-review').addEventListener('click', () => goMenu('chapters'));
+$('btn-chapters-back').addEventListener('click', () => goMenu('home'));
+$('btn-first').addEventListener('click', () => startReview(app.chapterKey, app.session.target.leaf, app.back));
+$('btn-again').addEventListener('click', () => startReview(app.chapterKey, null, app.back));
 $('btn-undo').addEventListener('click', () => {
   const h = app.history.pop();
   if (!h) return;
@@ -698,7 +734,7 @@ $('btn-key-save').addEventListener('click', async () => {
 // テスト用：次の正解の手（usi）
 window.__next = () => app.session?.correctNode()?.usi;
 
-// 前に読み込んだ分で、まずメニューを出す（通信は goHome の中で）
+// 前に読み込んだ分で、まずメニューを出す（通信は goMenu の中で）
 app.books = D.cachedBooks();
 countRecords(D.cachedRecords());
-goHome();
+goMenu('home');
