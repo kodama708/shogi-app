@@ -124,6 +124,17 @@ export function chapterSummary(tree, chapterKey, stats) {
   return { total: ls.length, ...count };
 }
 
+// 「続きから」で始める章：最後に解いた章。もう全部覚えていたら、その次のまだ残っている章
+// chapters: [{ key, left（まだ覚えていない枝の数） }]（本の順）
+export function continueFrom(chapters, records) {
+  if (!chapters.length) return null;
+  const last = records.filter((r) => chapters.some((c) => c.key === r.chapter))
+    .reduce((a, r) => (!a || r.at > a.at ? r : a), null);
+  const from = last ? chapters.findIndex((c) => c.key === last.chapter) : 0;
+  const order = [...chapters.slice(from), ...chapters.slice(0, from)];
+  return { key: (order.find((c) => c.left > 0) || order[0]).key, first: !last };
+}
+
 // 手順の木の手（usi）を、その局面の実際の手にする
 export function moveFromUsi(pos, usi) {
   return S.legalMoves(pos).find((m) => toUsi(m) === usi) || null;

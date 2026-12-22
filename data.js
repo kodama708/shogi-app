@@ -6,7 +6,6 @@ const LS = {
   recCache: 'shogiRecordCache',
   pending: 'shogiPending',
   settings: 'shogiSettings',
-  sample: 'shogiSampleRecords',
 };
 
 export function lsGet(k, def = null) {
@@ -67,7 +66,11 @@ export async function loadSettings() {
   } catch { return def; }
 }
 
-// 解いた記録：送った分（records/）＋まだ送っていない分＋試し用の分
+// この iPhone にある分（通信しない）
+export const cachedBooks = () => lsGet(LS.books, {});
+export const cachedRecords = () => [...Object.values(lsGet(LS.recCache, {})), ...lsGet(LS.pending, []).map((p) => p.rec)];
+
+// 解いた記録：送った分（records/）＋まだ送っていない分
 export async function loadRecords() {
   const cache = lsGet(LS.recCache, {});
   let note = null;
@@ -82,7 +85,7 @@ export async function loadRecords() {
     } catch (e) { note = `記録を読めなかったので、この iPhone にある分で数えています（${e.message}）`; }
   }
   const pending = lsGet(LS.pending, []).map((p) => p.rec);
-  return { records: [...Object.values(cache), ...pending, ...lsGet(LS.sample, [])], note };
+  return { records: [...Object.values(cache), ...pending], note };
 }
 
 function recName(rec) {
@@ -91,10 +94,6 @@ function recName(rec) {
 }
 
 export function saveRecord(rec) {
-  if (rec.chapter.startsWith('sample/')) {
-    lsSet(LS.sample, [...lsGet(LS.sample, []), rec]);
-    return;
-  }
   lsSet(LS.pending, [...lsGet(LS.pending, []), { name: recName(rec), rec }]);
 }
 

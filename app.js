@@ -1,5 +1,4 @@
 import * as S from './shogi.js';
-import { memoToTree } from './memo.js';
 import * as R from './review.js';
 import * as D from './data.js';
 import { BoardView, pieceEl } from './board.js';
@@ -8,19 +7,13 @@ import * as W from './why.js';
 
 const $ = (id) => document.getElementById(id);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// 試し用の章（一般的な四間飛車の出だし。本の中身ではない）。記録は送らず、この iPhone にだけ残す。
-const SAMPLE_MEMO = `# 0巻 第0章 試し用（本の中身ではありません）
-四間飛車側: 先手
-本線: ▲７六歩 △３四歩 ▲６六歩 △８四歩 ▲６八飛 △８五歩 ▲７七角 △６二銀 ▲４八玉
-変化A（本線の4手目から）: △６二銀 ▲６八飛 △４二玉 ▲４八玉
-失敗1（本線の5手目から）: ▲５六歩 △８五歩 ▲７七角 △８六歩
-変化B（本線の6手目から）: △４二玉 ▲４八玉`;
 
 const app = {
   mode: 'home',          // 'home' | 'free' | 'review'
   books: {},
+  records: [],
   stats: new Map(),
   settings: { learnedAfter: 3 },
   pos: S.initialPosition(),
@@ -43,42 +36,63 @@ const view = new BoardView(
 
 // ================= メニュー =================
 
-function sampleTree() {
-  if (!app._sample) app._sample = memoToTree(SAMPLE_MEMO).tree;
-  return app._sample;
+function allChapters() {
+  return Object.entries(app.books)
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, tree]) => ({ key, tree, volume: tree.volume, name: `第${tree.chapter}章`, label: `${tree.volume}巻 第${tree.chapter}章`, title: tree.title }));
 }
 
-function allChapters() {
-  const list = Object.entries(app.books)
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([key, tree]) => ({ key, tree, label: `${tree.volume}巻 第${tree.chapter}章`, title: tree.title }));
-  list.push({ key: 'sample/00', tree: sampleTree(), label: '試し用', title: '本の中身ではありません' });
-  return list;
+// 進み具合の帯：覚えた・覚えかけ・前回まちがい（残りの地の色が、まだ）
+function progressBar(sum) {
+  const bar = el('span', 'ch-bar');
+  for (const [k, n] of [['learned', sum.learned], ['learning', sum.learning], ['wrong', sum.lastWrong]]) {
+    if (n) bar.append(Object.assign(el('span', k), { style: `width:${(n / sum.total) * 100}%` }));
+  }
+  return bar;
 }
 
 function renderHome(note) {
+  const chs = allChapters().map((c) => ({ ...c, sum: R.chapterSummary(c.tree, c.key, app.stats) }));
+
+  // 続きから
+  const go = R.continueFrom(chs.map((c) => ({ key: c.key, left: c.sum.total - c.sum.learned })), app.records);
+  const cont = $('btn-continue');
+  cont.hidden = !go;
+  if (go) {
+    const c = chs.find((x) => x.key === go.key);
+    const line = el('span', 'ch-head');
+    line.append(el('span', 'ch-name', c.label), el('span', 'ch-title', c.title || ''));
+    cont.replaceChildren(el('span', 'cont-kind', go.first ? 'はじめる' : '続きから'), line, el('span', 'cont-sum', `覚えた ${c.sum.learned}／${c.sum.total}`));
+    cont.onclick = () => startReview(c.key);
+  }
+
+  // 章の一覧（巻ごと）
   const ul = $('chapters');
   ul.replaceChildren();
-  for (const ch of allChapters()) {
-    const sum = R.chapterSummary(ch.tree, ch.key, app.stats);
-    const li = document.createElement('li');
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'chapter';
-    const pct = sum.total ? Math.round((sum.learned / sum.total) * 100) : 0;
-    b.innerHTML = `<span class="ch-head"><span class="ch-name"></span><span class="ch-title"></span></span>
-      <span class="ch-bar"><span style="width:${pct}%"></span></span>
-      <span class="ch-sum">覚えた ${sum.learned}／${sum.total}枝　まだ ${sum.unseen}　前回まちがい ${sum.lastWrong}</span>`;
-    b.querySelector('.ch-name').textContent = ch.label;
-    b.querySelector('.ch-title').textContent = ch.title || '';
-    b.addEventListener('click', () => startReview(ch.key));
-    li.appendChild(b);
-    ul.appendChild(li);
+  for (const v of [...new Set(chs.map((c) => c.volume))]) {
+    const inVol = chs.filter((c) => c.volume === v);
+    const n = (k) => inVol.reduce((a, c) => a + c.sum[k], 0);
+    const head = el('li', 'vol');
+    head.append(el('span', '', `${v}巻`), el('span', 'vol-sum', `覚えた ${n('learned')}／${n('total')}`));
+    ul.append(head);
+    for (const ch of inVol) {
+      const { sum } = ch;
+      const b = Object.assign(el('button', 'chapter'), { type: 'button' });
+      const line = el('span', 'ch-head');
+      line.append(el('span', 'ch-name', ch.name), el('span', 'ch-title', ch.title || ''));
+      if (sum.lastWrong) line.append(el('span', 'ch-wrong', `まちがい ${sum.lastWrong}`));
+      line.append(el('span', 'ch-sum', sum.learned === sum.total ? '覚えた' : `${sum.learned}／${sum.total}`));
+      b.append(line, progressBar(sum));
+      b.addEventListener('click', () => startReview(ch.key));
+      const li = el('li');
+      li.append(b);
+      ul.append(li);
+    }
   }
   const pend = D.pendingCount();
   const notes = [];
-  if (!D.hasToken()) notes.push('鍵がまだ入っていないので、本の章は読めません（試し用だけ解けます）');
-  else if (Object.keys(app.books).length === 0) notes.push('本の章はまだありません');
+  if (!D.hasToken()) notes.push('鍵がまだ入っていないので、本の章は読めません');
+  else if (chs.length === 0) notes.push('本の章はまだありません');
   if (note) notes.push(note);
   if (pend) notes.push(`まだ送っていない記録が ${pend} 件あります`);
   $('data-note').textContent = notes.join('\n');
@@ -289,19 +303,16 @@ function startFree() {
 
 // ================= 本の復習 =================
 
-function chapterByKey(key) {
-  return key === 'sample/00' ? sampleTree() : app.books[key];
-}
-
 // 記録を数え直す：枝ごとの状態と、覚えた手
 function countRecords(records) {
+  app.records = records;
   app.stats = R.aggregate(records, app.settings.learnedAfter);
   app.known = R.knownMoves(records, app.books, app.settings.learnedAfter);
 }
 
 // leaf を渡すと、その枝を初手から（「初手から」ボタン）
 async function startReview(key, leaf = null) {
-  const tree = chapterByKey(key);
+  const tree = app.books[key];
   app.chapterKey = key;
   const s = new R.Session(tree, key, app.stats, Math.random, leaf ? { leaf } : { known: app.known });
   app.session = s;
@@ -429,7 +440,6 @@ function finishReview(s) {
 // ================= なぜ？（間違えた手と本の手を比べる） =================
 
 const why = { at: 0, replay: null, saved: null };
-const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' });
 
 function openWhy(i) {
   const s = app.session;
@@ -631,4 +641,7 @@ $('btn-key-save').addEventListener('click', async () => {
 // テスト用：次の正解の手（usi）
 window.__next = () => app.session?.correctNode()?.usi;
 
+// 前に読み込んだ分で、まずメニューを出す（通信は goHome の中で）
+app.books = D.cachedBooks();
+countRecords(D.cachedRecords());
 goHome();

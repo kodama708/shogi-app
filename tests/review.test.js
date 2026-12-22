@@ -164,5 +164,15 @@ const play = (sess, answers) => {
   check('覚えたあとのノーミス', x(true, 3), { streak: 4, left: 0, justLearned: false });
   check('間違えたら0から', x(false, 2), { streak: 0, left: 3, justLearned: false }); }
 
+// 続きから
+{ const ch = (...n) => n.map((left, i) => ({ key: 'c' + (i + 1), left })); const r = (chapter, at) => ({ chapter, at });
+  check('記録がなければ最初の章', R.continueFrom(ch(3, 3), []), { key: 'c1', first: true });
+  check('最後に解いた章', R.continueFrom(ch(3, 3, 3), [r('c2', '5'), r('c1', '3')]).key, 'c2');
+  check('覚え終わっていたら次の章', R.continueFrom(ch(3, 0, 0, 2), [r('c2', '5')]).key, 'c4');
+  check('後ろに残りがなければ前に戻る', R.continueFrom(ch(3, 0, 0), [r('c3', '5')]).key, 'c1');
+  check('全部覚えたら最後に解いた章', R.continueFrom(ch(0, 0), [r('c2', '5')]).key, 'c2');
+  check('知らない章の記録は無視', R.continueFrom(ch(1, 1), [r('sample/00', '9'), r('c2', '5')]).key, 'c2');
+  check('章がなければ出さない', R.continueFrom([], []), null); }
+
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);
