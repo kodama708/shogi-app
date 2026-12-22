@@ -30,7 +30,7 @@
     </button>
     <button id="btn-free" type="button" class="entry">
       <span class="entry-name">研究</span>
-      <span class="entry-sub">盤を自由に動かす</span>
+      <span class="entry-sub">駒を動かして、エンジンと調べる</span>
     </button>
   </nav>
 </main>
@@ -46,7 +46,7 @@
   <ul id="chapters" class="chapters"></ul>
 </main>
 
-<!-- 盤の画面（復習・自由に指す） -->
+<!-- 盤の画面（復習・研究） -->
 <main class="app" id="screen-game" hidden>
   <header class="top">
     <button id="btn-back" type="button" class="back">‹ メニュー</button>
@@ -68,11 +68,12 @@
 
   <div id="qflow" class="qflow" aria-label="本の問題の流れ"></div>
   <div id="message" class="message"></div>
+  <section id="research" class="research" aria-label="エンジンの考え" hidden></section>
 
   <nav class="controls" id="controls-free">
     <button id="btn-undo" type="button">一手戻す</button>
     <button class="btn-kifu" type="button">棋譜</button>
-    <button id="btn-reset" type="button">最初から</button>
+    <button id="btn-reset" type="button">元の局面</button>
   </nav>
   <nav class="controls" id="controls-review" hidden>
     <button id="btn-look" type="button">‹ 戻る</button>
@@ -85,6 +86,7 @@
     <button id="btn-look-prev" type="button">‹ 戻る</button>
     <button id="btn-look-next" type="button">進む ›</button>
     <button id="btn-look-back" type="button">今の局面</button>
+    <button id="btn-research" type="button">研究</button>
   </nav>
   <nav class="controls" id="controls-why" hidden>
     <button id="btn-why-prev" type="button">‹ 戻る</button>

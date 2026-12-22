@@ -19,14 +19,24 @@ export async function studyMove(pos, prevMove, move, me, analyze, ms = THINK_MS)
   if (S.legalMoves(p).length === 0) {
     return { steps, end: p, score: mover === me ? WIN : -WIN, mate: { win: mover === me, plies: 1 } };
   }
-  const r = await analyze(S.toSfen(p), ms);
+  return follow(steps, p, move, me, await analyze(S.toSfen(p), ms));
+}
+
+// 研究：局面 pos そのものを調べて、点数とおすすめの手順（steps の先頭がおすすめ）にする
+export async function studyPosition(pos, prevMove, me, analyze, ms) {
+  const r = await analyze(S.toSfen(pos), ms);
+  return r && follow([], pos, prevMove, me, r);
+}
+
+// エンジンの返事 r を、手順 steps の続きと、me の側から見た点数にする
+function follow(steps, p, prev, me, r) {
   const sign = p.turn === me ? 1 : -1;
-  let prev = move;
   for (const u of r.pv) {
     if (steps.length >= SHOW) break;
     const m = moveFromUsi(p, u);
     if (!m) break;
-    p = push(p, m, prev);
+    steps.push({ pos: p, move: m, text: S.moveToKifu(p, m, prev) });
+    p = S.applyMove(p, m);
     prev = m;
   }
   const mate = r.mate && { win: r.mate.win === (sign === 1), plies: r.mate.plies };
@@ -38,9 +48,9 @@ export function scoreText(r) {
   return r.score > 0 ? `＋${r.score}` : r.score < 0 ? `−${-r.score}` : '0';
 }
 
-// 点数を言葉に。四間飛車側から見たもの
-export function sideText(r) {
-  const who = r.score > 0 ? '四間飛車' : '居飛車';
+// 点数を言葉に。names：[点数の側, 相手] の呼び名
+export function sideText(r, names = ['四間飛車', '居飛車']) {
+  const who = names[r.score > 0 ? 0 : 1];
   if (r.mate) return `${who}の勝ち`;
   const a = Math.abs(r.score);
   if (a < 150) return 'ほぼ互角';

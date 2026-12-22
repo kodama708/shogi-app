@@ -215,6 +215,28 @@ body { position: fixed; inset: 0; }
 .qflow .now { color: var(--accent); font-weight: bold; font-size: 15px; }
 .qflow:not(:empty) + .message { margin-top: 4px; }
 
+/* 研究：盤の下に出すエンジンの考え */
+.research { flex: none; margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.research[hidden] { display: none; }
+.research:not([hidden]) { min-height: 68px; }
+#screen-game:has(.research:not([hidden])) .message { display: none; }
+/* 高さが足りない画面では、枠のぶん盤を少し小さくする */
+#screen-game:has(.research:not([hidden])) {
+  --sq: min(
+    calc((min(100vw, 460px) - 40px) / 9),
+    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 272px) / 12.1)
+  );
+}
+.rs-top { display: flex; align-items: baseline; gap: 10px; font-size: 14px; white-space: nowrap; }
+.rs-last { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.rs-side { margin-left: auto; font-size: 14px; }
+.rs-top .why-score { margin-left: 0; font-size: 19px; }
+.rs-next { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+.rs-label { flex: none; font-size: 12px; color: var(--muted); }
+.rs-move { flex: none; font: inherit; font-size: 16px; font-weight: bold; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); }
+.rs-line { min-width: 0; font-size: 13px; color: #cfc4b2; white-space: nowrap; overflow-x: auto; }
+.rs-wait { color: var(--muted); padding: 7px 0; }
+
 /* 戻るボタン・章の名前 */
 .back {
   font: inherit;

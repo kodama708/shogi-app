@@ -2,7 +2,7 @@ import * as S from './shogi.js';
 import * as R from './review.js';
 import * as D from './data.js';
 import { BoardView, pieceEl } from './board.js';
-import { engineReady, analyze } from './engine.js';
+import { engineReady, analyze, dropUnwanted } from './engine.js';
 import * as W from './why.js';
 
 const $ = (id) => document.getElementById(id);
@@ -230,13 +230,6 @@ function setMessage(text, kind = '') {
   else m.append(...text);
 }
 
-function lastMoveMessage() {
-  const n = app.history.length;
-  if (n === 0) return setMessage('開始局面', 'muted');
-  const no = Object.assign(document.createElement('span'), { className: 'no', textContent: `${n}手目` });
-  setMessage([no, app.history[n - 1].text]);
-}
-
 function pushMove(move) {
   app.good = null;
   const text = S.moveToKifu(app.pos, move, lastMove(), app.legal);
@@ -291,8 +284,7 @@ function closePromote(move) {
 function userMove(move) {
   if (app.mode === 'free') {
     pushMove(move);
-    render();
-    lastMoveMessage();
+    researchMoved();
   } else {
     reviewAnswer(move);
   }
@@ -325,16 +317,108 @@ function startBoard(mode, bottom, start = null) {
   showScreen('game');
 }
 
-// ================= 自由に指す =================
+// ================= 研究（自由に指して、エンジンに聞く） =================
+
+const RESEARCH_MS = 2000;
+let study = null; // { base: 始めの局面, me, names, seen: 調べた局面 → 結果, job, keep: 帰る先 }
 
 function startFree() {
   setBack('home');
   app.session = null;
-  startBoard('free', S.SENTE);
   $('game-title').textContent = '研究';
-  render();
-  lastMoveMessage();
+  openResearch({ pos: S.initialPosition(), history: [], startLast: null, me: S.SENTE, names: ['先手', '後手'], keep: null });
 }
+
+// 見直している局面から始める
+function researchFromLook() {
+  const s = app.session;
+  const at = { pos: app.pos, history: app.history, startLast: app.startLast };
+  const keep = { look, back: app.back, title: $('game-title').textContent, again: $('btn-again').hidden, first: $('btn-first').hidden };
+  $('btn-back').textContent = '‹ 復習に戻る';
+  $('game-title').textContent = `研究　${keep.title}`;
+  openResearch({ ...at, me: s.me, names: ['四間飛車', '居飛車'], keep });
+}
+
+function openResearch({ pos, history, startLast, me, names, keep }) {
+  study = { base: { pos, history, startLast }, me, names, seen: new Map(), job: 0, keep };
+  startBoard('free', me);
+  $('research').hidden = false;
+  resetResearch();
+}
+
+function resetResearch() {
+  Object.assign(app, study.base, { history: [...study.base.history], legal: S.legalMoves(study.base.pos), selected: null });
+  shown = app.history.length;
+  researchMoved();
+}
+
+// 局面が変わったら、描き直して調べる
+async function researchMoved() {
+  const st = study;
+  render();
+  setMessage('');
+  const job = ++st.job;
+  dropUnwanted();
+  $('btn-reset').disabled = app.pos === st.base.pos;
+  const key = S.toSfen(app.pos);
+  if (!app.legal.length || !engineReady() || st.seen.has(key)) return showResearch(st.seen.get(key));
+  showResearch(null);
+  const wanted = () => study === st && st.job === job;
+  try {
+    const r = await W.studyPosition(app.pos, lastMove(), st.me, (sfen, ms) => analyze(sfen, ms, wanted), RESEARCH_MS);
+    if (r) st.seen.set(key, r);
+    if (r && wanted()) showResearch(r);
+  } catch (e) { if (wanted()) showResearch(null, e.message); }
+}
+
+function showResearch(r, error) {
+  const box = $('research');
+  const n = app.history.length;
+  const top = el('div', 'rs-top');
+  top.append(el('span', 'rs-last', n ? `${n}手目 ${app.history[n - 1].text}` : app.startLast?.text || '開始局面'));
+  const next = el('div', 'rs-next');
+  if (!app.legal.length) next.append('詰みです');
+  else if (!engineReady()) next.append('いまはエンジンを使えません。アプリを開き直すと使えることがあります。');
+  else if (error) {
+    const b = Object.assign(el('button', 'rs-move', 'もう一度調べる'), { type: 'button' });
+    b.addEventListener('click', researchMoved);
+    next.append(el('span', 'why-error', error), b);
+  } else if (!r) next.append(el('span', 'rs-wait', '調べています…'));
+  else {
+    top.append(el('span', 'rs-side', W.sideText(r, study.names)), el('span', 'why-score ' + (r.score >= 0 ? 'plus' : 'minus'), W.scoreText(r)));
+    const [best, ...rest] = r.steps;
+    if (best) {
+      const b = Object.assign(el('button', 'rs-move', best.text.replace('　', '')), { type: 'button' });
+      b.addEventListener('click', () => { pushMove(best.move); researchMoved(); });
+      next.append(el('span', 'rs-label', 'おすすめ'), b, el('span', 'rs-line', rest.map((x) => x.text.replace('　', '')).join(' ')));
+    }
+  }
+  box.replaceChildren(top, next);
+}
+
+// 研究を終える。復習から来たときは、見直していた所に帰る
+function closeResearch() {
+  const { keep, base } = study;
+  leaveResearch();
+  if (!keep) return goMenu('home');
+  setBack(keep.back);
+  $('game-title').textContent = keep.title;
+  $('btn-again').hidden = keep.again;
+  $('btn-first').hidden = keep.first;
+  $('controls-free').hidden = true;
+  $('controls-look').hidden = false;
+  Object.assign(app, { mode: 'look', startLast: base.startLast, selected: null });
+  look = keep.look;
+  showLook();
+}
+
+function leaveResearch() {
+  study = null;
+  $('research').hidden = true;
+  dropUnwanted();
+}
+
+$('btn-research').addEventListener('click', researchFromLook);
 
 // ================= 本の復習 =================
 
@@ -681,6 +765,7 @@ $('btn-why-back').addEventListener('click', closeReplay);
 $('btn-free').addEventListener('click', startFree);
 $('btn-back').addEventListener('click', () => {
   if (app.mode === 'why') { closeReplay(); return; }
+  if (app.mode === 'free') { closeResearch(); return; }
   if (['review', 'look'].includes(app.mode) && !app.session?.done && (look || app.history.length) && !confirm('途中でやめますか？（この回は記録しません）')) return;
   goMenu(app.back);
 });
@@ -694,13 +779,9 @@ $('btn-undo').addEventListener('click', () => {
   app.pos = h.pos;
   app.legal = S.legalMoves(app.pos);
   app.selected = null;
-  render();
-  lastMoveMessage();
+  researchMoved();
 });
-$('btn-reset').addEventListener('click', () => {
-  if (app.history.length && !confirm('最初の局面に戻しますか？')) return;
-  startFree();
-});
+$('btn-reset').addEventListener('click', resetResearch);
 $('btn-promote').addEventListener('click', () => closePromote(app.pendingPromote.yes));
 $('btn-nopromote').addEventListener('click', () => closePromote(app.pendingPromote.no));
 $('btn-promote-cancel').addEventListener('click', () => closePromote(null));

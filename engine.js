@@ -64,13 +64,20 @@ export function parseInfo(out) {
   };
 }
 
+let now = null; // 今調べている仕事の wanted
+
 // 局面を ms ミリ秒調べる。同時に頼まれても1つずつ順に調べる
-export function analyze(sfen, ms) {
+// wanted：まだ答えが要るか。要らなくなった仕事は飛ばし、dropUnwanted で途中でも切り上げて null を返す
+export function analyze(sfen, ms, wanted = null) {
   const job = queue.then(async () => {
     try {
       await start();
+      if (wanted && !wanted()) return null;
       engine.postMessage('position sfen ' + sfen);
-      const r = parseInfo(await ask('go movetime ' + ms, /^bestmove/, ms + 12000));
+      now = wanted;
+      const out = await ask('go movetime ' + ms, /^bestmove/, ms + 12000).finally(() => { now = null; });
+      if (wanted && !wanted()) return null;
+      const r = parseInfo(out);
       if (!r) throw new Error('エンジンが答えを出せませんでした');
       return r;
     } catch (e) {
@@ -82,4 +89,9 @@ export function analyze(sfen, ms) {
   });
   queue = job.catch(() => {});
   return job;
+}
+
+// 要らなくなった仕事の途中なら、すぐ切り上げさせる
+export function dropUnwanted() {
+  if (engine && now && !now()) engine.postMessage('stop');
 }
