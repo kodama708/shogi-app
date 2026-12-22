@@ -3,6 +3,8 @@ import { memoToTree } from './memo.js';
 import * as R from './review.js';
 import * as D from './data.js';
 import { BoardView, pieceEl } from './board.js';
+import { engineReady, analyze } from './engine.js';
+import * as W from './why.js';
 
 const $ = (id) => document.getElementById(id);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
@@ -151,6 +153,7 @@ function render() {
     k.appendChild(li);
   });
   $('btn-undo').disabled = app.history.length === 0;
+  $('btn-why').hidden = !(app.mode === 'review' && app.session?.misses.length && engineReady());
   renderQuestionFlow();
 }
 
@@ -193,7 +196,7 @@ function pushMove(move) {
 }
 
 function onSquare(i) {
-  if (app.busy || app.pendingPromote || app.mode === 'home') return;
+  if (app.busy || app.pendingPromote || app.mode === 'home' || app.mode === 'why') return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const sel = app.selected;
   const p = app.pos.board[i];
@@ -211,7 +214,7 @@ function onSquare(i) {
 }
 
 function onHand(c, t) {
-  if (app.busy || app.pendingPromote || c !== app.pos.turn) return;
+  if (app.busy || app.pendingPromote || app.mode === 'why' || c !== app.pos.turn) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const same = app.selected?.kind === 'hand' && app.selected.piece === t;
   app.selected = same ? null : { kind: 'hand', piece: t };
@@ -256,6 +259,7 @@ function startBoard(mode, bottom, start = null) {
   view.setBottom(bottom);
   $('controls-free').hidden = mode !== 'free';
   $('controls-review').hidden = mode !== 'review';
+  $('controls-why').hidden = true;
   $('btn-again').hidden = true;
   showScreen('game');
 }
@@ -382,15 +386,145 @@ function finishReview(s) {
   D.sendPending();
 }
 
+// ================= なぜ？（間違えた手と本の手を比べる） =================
+
+const why = { at: 0, replay: null, saved: null };
+const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' });
+
+function openWhy(i) {
+  const s = app.session;
+  if (!s?.misses.length) return;
+  why.at = i;
+  $('why-sheet').hidden = false;
+  renderWhy(s);
+  const miss = s.misses[i];
+  if (!miss.result && !miss.running) runWhy(s, miss);
+}
+
+async function runWhy(s, miss) {
+  miss.running = true;
+  miss.error = null;
+  miss.rows = [];
+  const show = () => { if (app.session === s && !$('why-sheet').hidden && s.misses[why.at] === miss) renderWhy(s); };
+  show();
+  try {
+    for (const m of [...miss.wrong, miss.book]) {
+      miss.rows.push(await W.studyMove(miss.pos, miss.prev, m, s.me, analyze));
+      show();
+    }
+    miss.result = miss.rows;
+  } catch (e) { miss.error = e.message; }
+  miss.running = false;
+  show();
+}
+
+const missName = (m) => (m.q ? `問${m.q}` : `${m.no}手目`);
+
+function renderWhy(s) {
+  const miss = s.misses[why.at];
+  const tabs = $('why-tabs');
+  tabs.replaceChildren();
+  if (s.misses.length > 1) {
+    s.misses.forEach((m, i) => {
+      const b = el('button', i === why.at ? 'on' : '', missName(m));
+      b.type = 'button';
+      b.addEventListener('click', () => openWhy(i));
+      tabs.append(b);
+    });
+  }
+  const body = $('why-body');
+  body.replaceChildren();
+  const moves = [...miss.wrong, miss.book];
+  if (miss.result) {
+    const book = miss.result[miss.result.length - 1];
+    const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine));
+    body.append(el('p', 'why-verdict', texts[texts.length - 1]));
+  }
+  moves.forEach((m, k) => {
+    const isBook = k === moves.length - 1;
+    const r = miss.rows?.[k];
+    const card = el('div', 'why-card' + (isBook ? ' book' : ''));
+    const head = el('div', 'why-head');
+    head.append(el('span', 'why-kind', isBook ? '本の手' : 'あなたの手'), el('b', '', S.moveToKifu(miss.pos, m, miss.prev)));
+    if (r) head.append(el('span', 'why-score ' + (r.score >= 0 ? 'plus' : 'minus'), W.scoreText(r)));
+    card.append(head);
+    if (r) {
+      card.append(el('div', 'why-side', W.sideText(r)));
+      const line = el('div', 'why-line');
+      for (const x of r.steps.slice(1)) line.append(el('span', '', x.text.replace('　', '')), ' ');
+      card.append(line);
+      const b = el('button', 'why-see', '盤で見る');
+      b.type = 'button';
+      b.addEventListener('click', () => openReplay(r, isBook ? '本の手' : 'あなたの手'));
+      card.append(b);
+    } else if (!miss.error) card.append(el('div', 'why-side', '調べています…'));
+    body.append(card);
+  });
+  if (miss.error) {
+    body.append(el('p', 'why-error', miss.error));
+    const b = el('button', 'why-see', 'もう一度調べる');
+    b.type = 'button';
+    b.addEventListener('click', () => runWhy(s, miss));
+    body.append(b);
+  }
+  body.append(el('p', 'why-note', '点数は四間飛車から見た形勢です（＋なら四間飛車がよい）。短い時間で調べた目安です。正解は本で決めています。'));
+}
+
+// 読み筋を盤で1手ずつ見る。終わったら元の問題の局面に戻す
+function openReplay(r, label) {
+  why.saved = { mode: app.mode, pos: app.pos, history: app.history, legal: app.legal, startLast: app.startLast, selected: null, msg: [...$('message').childNodes], cls: $('message').className };
+  why.replay = { r, label, n: 1 };
+  app.mode = 'why';
+  app.selected = null;
+  $('why-sheet').hidden = true;
+  $('controls-review').hidden = true;
+  $('controls-why').hidden = false;
+  showReplay();
+}
+
+function showReplay() {
+  const { r, label, n } = why.replay;
+  const base = r.steps[0];
+  const miss = app.session.misses[why.at];
+  app.pos = n < r.steps.length ? r.steps[n].pos : r.end;
+  if (n === 0) app.pos = base.pos;
+  app.history = r.steps.slice(0, n);
+  app.startLast = miss.prev ? { to: miss.prev.to, text: '' } : null;
+  app.legal = S.legalMoves(app.pos);
+  render();
+  $('btn-why-prev').disabled = n === 0;
+  $('btn-why-next').disabled = n === r.steps.length;
+  const no = el('span', 'no', `${label} ${n}/${r.steps.length}`);
+  setMessage([no, n ? r.steps[n - 1].text : '問題の局面']);
+}
+
+function closeReplay() {
+  const v = why.saved;
+  if (!v) return;
+  why.saved = why.replay = null;
+  Object.assign(app, { mode: v.mode, pos: v.pos, history: v.history, legal: v.legal, startLast: v.startLast, selected: null });
+  $('controls-why').hidden = true;
+  $('controls-review').hidden = false;
+  render();
+  $('message').className = v.cls;
+  $('message').replaceChildren(...v.msg);
+  $('why-sheet').hidden = false;
+}
+
+$('btn-why').addEventListener('click', () => { if (!app.busy) openWhy(app.session.misses.length - 1); });
+$('btn-why-close').addEventListener('click', () => { $('why-sheet').hidden = true; });
+$('why-sheet').addEventListener('click', (e) => { if (e.target === $('why-sheet')) $('why-sheet').hidden = true; });
+$('btn-why-prev').addEventListener('click', () => { why.replay.n--; showReplay(); });
+$('btn-why-next').addEventListener('click', () => { why.replay.n++; showReplay(); });
+$('btn-why-back').addEventListener('click', closeReplay);
+
 // ================= ボタン =================
 
 $('btn-free').addEventListener('click', startFree);
 $('btn-back').addEventListener('click', () => {
+  if (app.mode === 'why') { closeReplay(); return; }
   if (app.mode === 'review' && !app.session?.done && app.history.length && !confirm('途中でやめますか？（この回は記録しません）')) return;
-  // テスト用：次の正解の手（usi）
-window.__next = () => app.session?.correctNode()?.usi;
-
-goHome();
+  goHome();
 });
 $('btn-again').addEventListener('click', () => startReview(app.chapterKey));
 $('btn-undo').addEventListener('click', () => {

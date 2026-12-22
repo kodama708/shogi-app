@@ -108,6 +108,8 @@ export class Session {
     this.done = false;
     this.passedQ = [];           // ここまでに通った本の問題番号
     this.missedQ = [];           // 1回目で正解できなかった問題番号
+    this.wrongMoves = [];        // 今の問題で指した間違い（同じ手は1つ）
+    this.misses = [];            // 間違えた問題：{ q, pos, prev, wrong: [手], book: 手, bookText, mine }
   }
 
   // 今の局面で答えを聞いている本の問題番号（なければ null）。
@@ -129,6 +131,17 @@ export class Session {
   _noteQuestion(node) {
     const q = node.q ?? this.questionHere();
     if (q && q !== this.passedQ[this.passedQ.length - 1]) this.passedQ.push(q);
+  }
+  // 答えが決まったときに、間違えた手と本の手を控える（「なぜ？」で使う）
+  _closeMiss(node) {
+    if (!this.wrongMoves.length) return;
+    const t = this.questionTrail;
+    this.misses.push({
+      q: t[t.length - 1] ?? null, no: this.history.length + 1, pos: this.pos,
+      prev: this.lastMove || (this.start.lastTo != null ? { to: this.start.lastTo } : null),
+      wrong: this.wrongMoves, book: moveFromUsi(this.pos, node.usi), mine: this.pos.turn === this.me,
+    });
+    this.wrongMoves = [];
   }
   _noteMiss() {
     const t = this.questionTrail;
@@ -186,10 +199,12 @@ export class Session {
     if (hit && (quiz ? isQuiz(hit) : hit.kind !== 'mistake')) {
       this.results.push({ id: hit.id, tries: this.tries + 1, ok: this.tries === 0 });
       this.tries = 0;
+      this._closeMiss(hit);
       this._play(hit);
       return { result: 'correct', node: hit };
     }
     this._noteMiss();
+    if (!this.wrongMoves.some((m) => toUsi(m) === usi)) this.wrongMoves.push(move);
     this.tries++;
     const refute = hit && hit.kind === 'mistake' ? mistakeLine(hit) : null;
     const other = !!hit && hit.kind !== 'mistake';
@@ -202,6 +217,7 @@ export class Session {
     const node = this.correctNode();
     this.results.push({ id: node.id, tries: this.tries, ok: false });
     this.tries = 0;
+    this._closeMiss(node);
     return this._play(node);
   }
 

@@ -295,6 +295,28 @@ body { position: fixed; inset: 0; }
 .sheet-head h2 { font-size: 15px; margin: 0; font-weight: normal; color: var(--muted); }
 .sheet-small { height: auto; }
 .key-help { font-size: 13px; color: var(--muted); line-height: 1.6; }
+
+/* なぜ？ */
+.why-tabs { display: flex; gap: 6px; flex: none; overflow-x: auto; margin-top: 8px; }
+.why-tabs:empty { display: none; }
+.why-tabs button { flex: none; font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 16px; border: 1px solid #4a4136; background: none; color: var(--muted); }
+.why-tabs button.on { background: var(--accent); border-color: var(--accent); color: #1d1a16; font-weight: bold; }
+.why-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 8px; }
+.why-verdict { margin: 4px 0 10px; font-size: 16px; font-weight: bold; line-height: 1.5; }
+.why-card { border: 1px solid #4a4136; border-left: 4px solid #ff8a7a; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+.why-card.book { border-left-color: #8fd18a; }
+.why-head { display: flex; align-items: baseline; gap: 8px; font-size: 17px; }
+.why-kind { font-size: 12px; color: var(--muted); }
+.why-score { margin-left: auto; font-family: -apple-system, sans-serif; font-weight: bold; }
+.why-score.plus { color: #8fd18a; }
+.why-score.minus { color: #ff8a7a; }
+.why-side { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.why-line { font-size: 14px; line-height: 1.7; margin-top: 4px; }
+.why-line span { white-space: nowrap; }
+.why-see { font: inherit; font-size: 14px; margin-top: 8px; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); }
+.why-error { color: #ff8a7a; font-size: 14px; }
+.why-note { font-size: 12px; color: var(--muted); line-height: 1.6; margin: 4px 0 0; }
+
 #key-input {
   width: 100%;
   font-size: 16px;

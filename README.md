@@ -1,1 +1,17 @@
 # shogi-app
+
+自分用の将棋アプリ（本の復習・エンジンによる手の比較）。GPLv3（LICENSE.md）。
+
+本の手順と解答記録は、このリポジトリには入っていない（非公開の shogi-data にある）。
+
+## 使っているほかの人のプログラム
+
+- `engine/`：将棋エンジン「やねうら王」のブラウザ版。npm の @mizarjp/yaneuraou.k-p 7.6.3-alpha.0 を変更せずに置いたもの。GPLv3
+  - ソース：https://github.com/mizar/YaneuraOu.wasm （c9c34f240f89b611ca34060466e61220b0d3180c）
+  - 元のエンジン：https://github.com/yaneurao/YaneuraOu
+  - 内蔵の評価関数：SuishoPetite（たややん＠水匠）
+
+## エンジンを動かすための設定
+
+- `sw.js` と `isolate.js`：エンジンに要るヘッダーを足す。最初の1回だけページを読み込み直す
+- 通信できる先は、このページと api.github.com だけにしてある（index.html と sw.js の Content-Security-Policy）
