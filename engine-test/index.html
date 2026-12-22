@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self'; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>エンジンの動作確認</title>
+<style>
+body { margin: 0 auto; max-width: 460px; padding: calc(env(safe-area-inset-top) + 16px) 16px 24px; background: #1d1a16; color: #eee4d2; font: 16px/1.6 -apple-system, sans-serif; }
+h1 { font-size: 18px; margin: 0 0 8px; }
+button { width: 100%; font: inherit; font-weight: bold; padding: 14px; border: 0; border-radius: 10px; background: #d9a441; color: #1d1a16; }
+button:disabled { opacity: 0.4; }
+#state { font-size: 18px; font-weight: bold; margin: 14px 0 6px; }
+#state.good { color: #8fd18a; } #state.bad { color: #ff8a7a; }
+#log { font-size: 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: #2b2620; border-radius: 10px; padding: 12px; min-height: 6em; }
+footer { font-size: 12px; color: #a39a8a; margin-top: 16px; } a { color: #d9a441; }
+</style>
+<script src="coi-serviceworker.js"></script>
+</head>
+<body>
+<h1>将棋エンジンの動作確認</h1>
+<button id="run" type="button">試す（約20秒）</button>
+<div id="state">まだ試していません</div>
+<div id="log"></div>
+<footer>エンジン：<a href="https://github.com/mizar/YaneuraOu.wasm">やねうら王（ブラウザ版）</a> GPLv3／<a href="README.md">配布条件</a></footer>
+<script src="yaneuraou.k-p.js"></script>
+<script src="test.js"></script>
+</body>
+</html>
