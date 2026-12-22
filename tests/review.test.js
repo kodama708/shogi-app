@@ -110,5 +110,28 @@ const play = (sess, answers) => {
     check('失敗例はアプリが指し、その先で居飛車番を出題', log, ['correct', '△３四歩', '▲２二角成(失敗例)', '居correct', '▲６八飛', '居correct']);
     check('ノーミスの記録', [s.record().clean, s.record().leaf === ls[2].leaf, s.results.length], [true, true, 3]); } }
 
+// ---- 本の問題番号の流れ（手順は自作） ----
+{ const { tree: q } = memoToTree(`# 9巻 第9章 試し
+四間飛車側: 先手
+本線: ▲７六歩{問1} △３四歩 ▲６六歩{問2} △８四歩 ▲６八飛{問3} △８五歩 ▲７七角
+変化A（本線の5手目から）: ▲７八飛{問4} △８五歩 ▲７七角
+変化B（本線の3手目から）: ▲７五歩 △８四歩 ▲７八飛
+失敗1（本線の3手目から）: ▲２二角成 △同銀{居飛車番}{問5}`);
+  const n = R.leavesOf(q.root).length;
+  const at = (i) => new R.Session(q, 'x', new Map(), () => (i + 0.5) / n);
+  const ans = (s, u) => s.answer(R.moveFromUsi(s.pos, u));
+  { const s = at(0); const log = [s.questionTrail.join()];
+    ans(s, '7g7f'); log.push(s.questionTrail.join()); s.autoMove(); log.push(s.questionTrail.join());
+    ans(s, '6g6f'); s.autoMove(); log.push(s.questionTrail.join());
+    ans(s, '2h6h'); s.autoMove(); log.push(s.questionTrail.join());
+    check('問題の流れ（番号のない続きの手は同じ問題のまま）', log, ['1', '1', '1,2', '1,2,3', '1,2,3']); 
+    ans(s, '1g1f'); check('まちがえた問題', s.missedQ, [3]); }
+  { const s = at(1); ans(s, '7g7f'); s.autoMove(); ans(s, '6g6f'); s.autoMove();
+    check('同じ局面に2問あるときは狙っている枝のほう', s.questionTrail, [1, 2, 4]); }
+  { const s = at(2); ans(s, '7g7f'); s.autoMove(); check('番号のない別解の枝でも番号を出す', s.questionTrail, [1, 2]);
+    ans(s, '7f7e'); check('別解を指しても流れに残る', s.questionTrail, [1, 2]); }
+  { const s = at(3); ans(s, '7g7f'); s.autoMove(); s.autoMove(); check('居飛車番の問題番号', [s.quizTurn, s.questionTrail], [true, [1, 2, 5]]); }
+  check('記録の形は変わらない', Object.keys((() => { const s = at(2); ans(s, '7g7f'); return s.record(); })()), ['version', 'at', 'chapter', 'leaf', 'clean', 'moves']); }
+
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

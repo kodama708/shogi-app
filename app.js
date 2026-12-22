@@ -151,6 +151,22 @@ function render() {
     k.appendChild(li);
   });
   $('btn-undo').disabled = app.history.length === 0;
+  renderQuestionFlow();
+}
+
+// 盤の下に、本のどの問題の流れにいるかを出す。長いときは最後の3つだけ
+function renderQuestionFlow() {
+  const trail = app.mode === 'review' && app.session ? app.session.questionTrail : [];
+  const el = $('qflow');
+  el.replaceChildren();
+  if (!trail.length) return;
+  const shown = trail.slice(-3);
+  if (trail.length > 3) el.append('… → ');
+  shown.forEach((q, i) => {
+    if (i) el.append(' → ');
+    const last = i === shown.length - 1;
+    el.append(Object.assign(document.createElement('span'), { className: last ? 'now' : '', textContent: `問${q}` }));
+  });
 }
 
 function setMessage(text, kind = '') {
@@ -358,7 +374,8 @@ function finishReview(s) {
   D.saveRecord(rec);
   const miss = rec.moves.filter((m) => !m.ok).length;
   const what = s.start.name ? 'この問題' : 'この枝';
-  setMessage(miss === 0 ? `ノーミス！ ${what}は終わりです` : `${what}は終わりです（${miss}手まちがえた）`, miss === 0 ? 'good' : 'muted');
+  const where = s.missedQ.length ? `：${s.missedQ.map((q) => `問${q}`).join('・')}` : '';
+  setMessage(miss === 0 ? `ノーミス！ ${what}は終わりです` : `${what}は終わりです（${miss}手まちがえた${where}）`, miss === 0 ? 'good' : 'muted');
   $('btn-again').hidden = false;
   // 記録をすぐ数え直して、送れるなら送る
   D.loadRecords().then(({ records }) => { app.stats = R.aggregate(records, app.settings.learnedAfter); });

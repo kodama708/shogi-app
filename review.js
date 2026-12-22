@@ -106,6 +106,34 @@ export class Session {
     this.tries = 0;
     this.inMistake = false;      // 居飛車番の問題のために、失敗例の先へ入っているか
     this.done = false;
+    this.passedQ = [];           // ここまでに通った本の問題番号
+    this.missedQ = [];           // 1回目で正解できなかった問題番号
+  }
+
+  // 今の局面で答えを聞いている本の問題番号（なければ null）。
+  // 本の別解（番号のない手）を狙っている枝でも、同じ局面の答えについている番号を使う
+  questionHere() {
+    const next = this.nextNode();
+    if (next?.q) return next.q;
+    const turnMine = this.pos.turn === this.me;
+    return this.kids.find((k) => k.q && (turnMine || (k.quiz && next?.quiz)))?.q ?? null;
+  }
+
+  // 本の問題の流れ（通った番号と、今聞いている番号）。最後が今の問題
+  get questionTrail() {
+    const now = this.myTurn ? this.questionHere() : null;
+    return now && now !== this.passedQ[this.passedQ.length - 1] ? [...this.passedQ, now] : this.passedQ;
+  }
+
+  // 1手進むときに、その局面の問題番号を控える
+  _noteQuestion(node) {
+    const q = node.q ?? this.questionHere();
+    if (q && q !== this.passedQ[this.passedQ.length - 1]) this.passedQ.push(q);
+  }
+  _noteMiss() {
+    const t = this.questionTrail;
+    const q = t[t.length - 1];
+    if (q && !this.missedQ.includes(q)) this.missedQ.push(q);
   }
 
   get lastMove() { return this.history.length ? this.history[this.history.length - 1].move : null; }
@@ -126,6 +154,7 @@ export class Session {
   _play(node) {
     const move = moveFromUsi(this.pos, node.usi);
     if (!move) throw new Error(`本の手 ${node.kifu} がこの局面で指せない（データの誤り）`);
+    this._noteQuestion(node);
     this.history.push({ pos: this.pos, move, node });
     this.pos = S.applyMove(this.pos, move);
     this.kids = node.children || [];
@@ -160,6 +189,7 @@ export class Session {
       this._play(hit);
       return { result: 'correct', node: hit };
     }
+    this._noteMiss();
     this.tries++;
     const refute = hit && hit.kind === 'mistake' ? mistakeLine(hit) : null;
     const other = !!hit && hit.kind !== 'mistake';

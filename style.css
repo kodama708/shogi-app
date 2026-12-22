@@ -15,7 +15,7 @@
   /* マスの大きさ：横幅と、縦に全部収まる高さの小さいほう */
   --sq: min(
     calc((min(100vw, 460px) - 40px) / 9),
-    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 230px) / 12.1)
+    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 256px) / 12.1)
   );
 }
 @supports (height: 100dvh) {
@@ -196,6 +196,12 @@ body { position: fixed; inset: 0; }
 .message.ask { color: var(--accent); font-weight: bold; }
 .message.good { color: #8fd18a; font-weight: bold; }
 .message.wrong { color: #ff8a7a; font-weight: bold; }
+
+/* 本の問題の流れ（問3 → 問4 → 問5） */
+.qflow { flex: none; margin-top: 8px; font-size: 13px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; }
+.qflow:empty { display: none; }
+.qflow .now { color: var(--accent); font-weight: bold; font-size: 15px; }
+.qflow:not(:empty) + .message { margin-top: 4px; }
 
 /* 戻るボタン・章の名前 */
 .back {
