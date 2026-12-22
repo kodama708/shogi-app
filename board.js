@@ -39,7 +39,23 @@ export class BoardView {
     this.el.ranks.replaceChildren(...rs.map((r) => Object.assign(document.createElement('span'), { textContent: S.KANJI_NUM[r] })));
   }
 
-  // opt: { selected, targets:Set, last, hint:{from,to}, handSelected:{c,t}, lockHands }
+  // 動いた駒を、元のマス（打った手は少し大きい所）からすべらせる
+  slide(move) {
+    const el = this.squares[this.toIdx(move.to)];
+    const piece = el.firstElementChild;
+    if (!piece?.animate || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let from = { scale: '1.35', opacity: 0.3 };
+    if (move.from != null) {
+      const a = this.squares[this.toIdx(move.from)].getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      from = { translate: `${a.left - b.left}px ${a.top - b.top}px` };
+    }
+    el.classList.add('moving');
+    const end = () => el.classList.remove('moving');
+    piece.animate([from, {}], { duration: 220, easing: 'ease-out' }).finished.then(end, end);
+  }
+
+  // opt: { selected, targets:Set, last（動いた先）, lastFrom（元いたマス）, slide（すべらせる手）, hint:{from,to}, handSelected:{c,t}, lockHands }
   render(pos, opt = {}) {
     const tg = opt.targets || new Set();
     this.squares.forEach((el, d) => {
@@ -48,6 +64,7 @@ export class BoardView {
       el.replaceChildren();
       if (p) el.appendChild(pieceEl(p.t, p.c, this.bottom));
       el.classList.toggle('last', opt.last === i);
+      el.classList.toggle('last-from', opt.lastFrom === i);
       el.classList.toggle('selected', opt.selected === i);
       el.classList.toggle('target', tg.has(i));
       el.classList.toggle('has-piece', !!p);
@@ -79,5 +96,6 @@ export class BoardView {
         el.appendChild(b);
       }
     }
+    if (opt.slide) this.slide(opt.slide);
   }
 }

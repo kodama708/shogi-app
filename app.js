@@ -122,13 +122,20 @@ function lastMove() {
   return app.startLast ? { to: app.startLast.to } : null;
 }
 
+let shown = -1; // 前に描いたときの手数。1手だけ進んだときに駒をすべらせる
+
 function render() {
   const last = lastMove();
+  const n = app.history.length;
+  const slide = n === shown + 1 && n > 0 ? last : null;
+  shown = n;
   view.render(app.pos, {
     selected: app.selected?.kind === 'board' ? app.selected.sq : null,
     handSelected: app.selected?.kind === 'hand' ? { c: app.pos.turn, t: app.selected.piece } : null,
     targets: targets(),
     last: last ? last.to : null,
+    lastFrom: last?.from ?? null,
+    slide,
     hint: app.hint,
   });
   const side = app.pos.turn === S.SENTE ? '▲先手' : '△後手';
@@ -252,6 +259,7 @@ function startBoard(mode, bottom, start = null) {
   app.pos = start ? start.pos : S.initialPosition();
   app.startLast = start?.name ? { to: start.lastTo, text: start.last } : null;
   app.history = [];
+  shown = -1;
   app.legal = S.legalMoves(app.pos);
   app.selected = null;
   app.hint = null;
@@ -327,8 +335,12 @@ async function reviewStep(s) {
   }
   app.busy = false;
   if (s.done) return finishReview(s);
-  if (s.quizTurn && s.tries === 0) return setMessage('居飛車番です。次の一手は？', 'ask');
-  setMessage(s.tries === 0 ? (app.history.length === 0 && app.startLast ? `${app.startLast.text}まで。次の一手は？` : '次の一手は？') : '違います。もう一度', s.tries === 0 ? 'ask' : 'wrong');
+  if (s.tries > 0) return setMessage('違います。もう一度', 'wrong');
+  // 直前の手を添えて聞く
+  const n = app.history.length;
+  const prev = n ? app.history[n - 1].text : app.startLast?.text;
+  const ask = s.quizTurn ? '居飛車番です。次の一手は？' : '次の一手は？';
+  setMessage(prev ? [el('span', 'prev', prev), ask] : ask, 'ask');
 }
 
 async function reviewAnswer(move) {

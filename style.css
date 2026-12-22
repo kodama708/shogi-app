@@ -133,8 +133,11 @@ body { position: fixed; inset: 0; }
 }
 .sq:nth-child(9n) { border-right: none; }
 .sq:nth-child(n+73) { border-bottom: none; }
-.sq.last { background: rgba(217, 164, 65, 0.35); }
-.sq.selected { background: rgba(255, 255, 255, 0.35); }
+/* 直前の手：動いた先は濃く、元いたマスは薄く */
+.sq.last { background: rgba(190, 62, 24, 0.62); }
+.sq.last-from { background: rgba(190, 62, 24, 0.24); }
+.sq.moving { z-index: 2; }
+.sq.selected { background: rgba(58, 120, 76, 0.6); }
 .sq.target::after {
   content: "";
   position: absolute;
@@ -192,6 +195,7 @@ body { position: fixed; inset: 0; }
   transition: color 0.15s;
 }
 .message .no { color: var(--muted); font-size: 12px; font-family: -apple-system, sans-serif; margin-right: 6px; }
+.message .prev { color: var(--text); margin-right: 12px; }
 .message.muted { color: var(--muted); font-size: 14px; }
 .message.ask { color: var(--accent); font-weight: bold; }
 .message.good { color: #8fd18a; font-weight: bold; }
