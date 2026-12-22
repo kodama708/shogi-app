@@ -233,6 +233,7 @@ body { position: fixed; inset: 0; }
 .rs-top .why-score { margin-left: 0; font-size: 19px; }
 .rs-next { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
 .rs-label { flex: none; font-size: 12px; color: var(--muted); }
+.rs-label.deep { color: #1d1a16; background: #8fd18a; border-radius: 4px; padding: 1px 5px; font-weight: bold; }
 .rs-move { flex: none; font: inherit; font-size: 16px; font-weight: bold; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); }
 .rs-line { min-width: 0; font-size: 13px; color: #cfc4b2; white-space: nowrap; overflow-x: auto; }
 .rs-wait { color: var(--muted); padding: 7px 0; }

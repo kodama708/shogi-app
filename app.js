@@ -320,6 +320,7 @@ function startBoard(mode, bottom, start = null) {
 // ================= 研究（自由に指して、エンジンに聞く） =================
 
 const RESEARCH_MS = 2000;
+const DEEP_MS = 10000; // 「じっくり」で調べる時間
 let study = null; // { base: 始めの局面, me, names, seen: 調べた局面 → 結果, job, keep: 帰る先 }
 
 function startFree() {
@@ -353,27 +354,52 @@ function resetResearch() {
 }
 
 // 局面が変わったら、描き直して調べる
-async function researchMoved() {
-  const st = study;
+function researchMoved() {
   render();
   setMessage('');
+  $('btn-reset').disabled = app.pos === study.base.pos;
+  const r = study.seen.get(S.toSfen(app.pos));
+  if (!app.legal.length || !engineReady() || r) {
+    study.job++; // 前の局面を調べていたらやめる
+    dropUnwanted();
+    return showResearch(r);
+  }
+  return think(RESEARCH_MS);
+}
+
+// 今の局面を ms ミリ秒調べて出す。じっくり調べる間は、前の結果を残して残りの秒を出す
+async function think(ms) {
+  const st = study;
   const job = ++st.job;
-  dropUnwanted();
-  $('btn-reset').disabled = app.pos === st.base.pos;
-  const key = S.toSfen(app.pos);
-  if (!app.legal.length || !engineReady() || st.seen.has(key)) return showResearch(st.seen.get(key));
-  showResearch(null);
   const wanted = () => study === st && st.job === job;
+  dropUnwanted();
+  const key = S.toSfen(app.pos);
+  const deep = ms === DEEP_MS;
+  const before = st.seen.get(key);
+  showResearch(before);
+  $('btn-deep').disabled = deep;
+  let timer;
   try {
-    const r = await W.studyPosition(app.pos, lastMove(), st.me, (sfen, ms) => analyze(sfen, ms, wanted), RESEARCH_MS);
-    if (r) st.seen.set(key, r);
-    if (r && wanted()) showResearch(r);
-  } catch (e) { if (wanted()) showResearch(null, e.message); }
+    const r = await W.studyPosition(app.pos, lastMove(), st.me, (sfen, t) => {
+      if (deep && wanted()) {
+        const end = Date.now() + t;
+        const tick = () => { if (wanted()) $('btn-deep').textContent = `あと${Math.max(1, Math.ceil((end - Date.now()) / 1000))}秒`; };
+        tick();
+        timer = setInterval(tick, 250);
+      }
+      return analyze(sfen, t, wanted);
+    }, ms);
+    if (r) st.seen.set(key, { ...r, deep });
+    if (r && wanted()) showResearch(st.seen.get(key));
+  } catch (e) { if (wanted()) showResearch(before, e.message); }
+  finally { clearInterval(timer); }
 }
 
 function showResearch(r, error) {
   const box = $('research');
   const n = app.history.length;
+  $('btn-deep').textContent = 'じっくり';
+  $('btn-deep').disabled = !app.legal.length || !engineReady() || !!r?.deep;
   const top = el('div', 'rs-top');
   top.append(el('span', 'rs-last', n ? `${n}手目 ${app.history[n - 1].text}` : app.startLast?.text || '開始局面'));
   const next = el('div', 'rs-next');
@@ -381,7 +407,7 @@ function showResearch(r, error) {
   else if (!engineReady()) next.append('いまはエンジンを使えません。アプリを開き直すと使えることがあります。');
   else if (error) {
     const b = Object.assign(el('button', 'rs-move', 'もう一度調べる'), { type: 'button' });
-    b.addEventListener('click', researchMoved);
+    b.addEventListener('click', () => think(RESEARCH_MS));
     next.append(el('span', 'why-error', error), b);
   } else if (!r) next.append(el('span', 'rs-wait', '調べています…'));
   else {
@@ -390,7 +416,7 @@ function showResearch(r, error) {
     if (best) {
       const b = Object.assign(el('button', 'rs-move', best.text.replace('　', '')), { type: 'button' });
       b.addEventListener('click', () => { pushMove(best.move); researchMoved(); });
-      next.append(el('span', 'rs-label', 'おすすめ'), b, el('span', 'rs-line', rest.map((x) => x.text.replace('　', '')).join(' ')));
+      next.append(el('span', 'rs-label' + (r.deep ? ' deep' : ''), r.deep ? '10秒' : 'おすすめ'), b, el('span', 'rs-line', rest.map((x) => x.text.replace('　', '')).join(' ')));
     }
   }
   box.replaceChildren(top, next);
@@ -418,6 +444,7 @@ function leaveResearch() {
   dropUnwanted();
 }
 
+$('btn-deep').addEventListener('click', () => think(DEEP_MS));
 $('btn-research').addEventListener('click', researchFromLook);
 
 // ================= 本の復習 =================
