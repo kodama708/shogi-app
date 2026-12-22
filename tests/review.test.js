@@ -157,5 +157,12 @@ const play = (sess, answers) => {
     check('ほかの章でも、同じ手順なら飛ばす', s.skipped, path.length - 2); }
 }
 
+// 終わったあとの「あと何回」
+{ const x = (clean, streak) => R.progressAfter(new Map([['c#n1', { cleanStreak: streak }]]), { chapter: 'c', leaf: 'n1', clean });
+  check('はじめてノーミス', R.progressAfter(new Map(), { chapter: 'c', leaf: 'n1', clean: true }), { streak: 1, left: 2, justLearned: false });
+  check('3回目で覚えた', x(true, 2), { streak: 3, left: 0, justLearned: true });
+  check('覚えたあとのノーミス', x(true, 3), { streak: 4, left: 0, justLearned: false });
+  check('間違えたら0から', x(false, 2), { streak: 0, left: 3, justLearned: false }); }
+
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

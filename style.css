@@ -136,6 +136,13 @@ body { position: fixed; inset: 0; }
 /* 直前の手：動いた先は濃く、元いたマスは薄く */
 .sq.last { background: rgba(190, 62, 24, 0.62); }
 .sq.last-from { background: rgba(190, 62, 24, 0.24); }
+/* 正解した手 */
+.sq.good { background: rgba(52, 148, 74, 0.85); z-index: 1; animation: good 0.5s ease-out; }
+@keyframes good {
+  from { box-shadow: 0 0 0 0 rgba(90, 200, 110, 0.9); }
+  to { box-shadow: 0 0 0 14px rgba(90, 200, 110, 0); }
+}
+@media (prefers-reduced-motion: reduce) { .sq.good { animation: none; } }
 .sq.moving { z-index: 2; }
 .sq.selected { background: rgba(58, 120, 76, 0.6); }
 .sq.target::after {
@@ -196,6 +203,7 @@ body { position: fixed; inset: 0; }
 }
 .message .no { color: var(--muted); font-size: 12px; font-family: -apple-system, sans-serif; margin-right: 6px; }
 .message .prev { color: var(--text); margin-right: 12px; }
+.message .dots { color: var(--accent); margin: 0 10px; letter-spacing: 2px; }
 .message.muted { color: var(--muted); font-size: 14px; }
 .message.ask { color: var(--accent); font-weight: bold; }
 .message.good { color: #8fd18a; font-weight: bold; }

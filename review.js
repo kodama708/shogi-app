@@ -92,6 +92,13 @@ export function knownMoves(records, books, learnedAfter = 3) {
   return new Set([...streak].filter(([, n]) => n >= learnedAfter).map(([k]) => k));
 }
 
+// この1回を終えたあとの、続けてノーミスの回数と、「覚えた」まであと何回か
+export function progressAfter(stats, record, learnedAfter = 3) {
+  const before = stats.get(`${record.chapter}#${record.leaf}`)?.cleanStreak || 0;
+  const streak = record.clean ? before + 1 : 0;
+  return { streak, left: Math.max(0, learnedAfter - streak), justLearned: streak === learnedAfter };
+}
+
 export function leafState(stat) {
   if (!stat || stat.runs === 0) return 'unseen';
   if (stat.learned) return 'learned';

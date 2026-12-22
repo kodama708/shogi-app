@@ -28,6 +28,7 @@ const app = {
   legal: [],
   selected: null,        // { kind:'board', sq } | { kind:'hand', piece }
   hint: null,
+  good: null,            // 正解した手の行き先（次の手が指されるまで緑に光らせる）
   busy: false,           // 相手の手や咎め方を流している間は触れない
   session: null,
   chapterKey: null,
@@ -135,6 +136,7 @@ function render() {
     targets: targets(),
     last: last ? last.to : null,
     lastFrom: last?.from ?? null,
+    good: app.good,
     slide,
     hint: app.hint,
   });
@@ -195,6 +197,7 @@ function lastMoveMessage() {
 }
 
 function pushMove(move) {
+  app.good = null;
   const text = S.moveToKifu(app.pos, move, lastMove(), app.legal);
   app.history.push({ pos: app.pos, move, text });
   app.pos = S.applyMove(app.pos, move);
@@ -259,6 +262,7 @@ function startBoard(mode, bottom, start = null) {
   app.pos = start ? start.pos : S.initialPosition();
   app.startLast = start?.name ? { to: start.lastTo, text: start.last } : null;
   app.history = [];
+  app.good = null;
   shown = -1;
   app.legal = S.legalMoves(app.pos);
   app.selected = null;
@@ -349,11 +353,12 @@ async function reviewAnswer(move) {
   const res = s.answer(move);
   if (res.result === 'correct') {
     pushMove(move);
+    app.good = move.to;
     render();
     if (!s.done) {
       app.busy = true;
-      setMessage('正解', 'good');
-      await wait(350);
+      setMessage('正解！', 'good');
+      await wait(500);
     }
     return reviewStep(s);
   }
@@ -404,11 +409,17 @@ async function showRefutation(line, s) {
 
 function finishReview(s) {
   const rec = s.record();
+  const pr = R.progressAfter(app.stats, rec, app.settings.learnedAfter);
   D.saveRecord(rec);
   const miss = rec.moves.filter((m) => !m.ok).length;
   const what = s.start.name ? 'この問題' : 'この枝';
   const where = s.missedQ.length ? `：${s.missedQ.map((q) => `問${q}`).join('・')}` : '';
-  setMessage(miss === 0 ? `ノーミス！ ${what}は終わりです` : `${what}は終わりです（${miss}手まちがえた${where}）`, miss === 0 ? 'good' : 'muted');
+  if (miss) setMessage(`${what}は終わりです（${miss}手まちがえた${where}）`, 'muted');
+  else {
+    // ●●○：続けてノーミスの回数
+    const dots = el('span', 'dots', '●'.repeat(Math.min(pr.streak, app.settings.learnedAfter)) + '○'.repeat(pr.left));
+    setMessage(['ノーミス！', dots, pr.justLearned ? `${what}を覚えました` : pr.left ? `あと${pr.left}回で「覚えた」` : '覚えています'], 'good');
+  }
   $('btn-again').hidden = false;
   // 記録をすぐ数え直して、送れるなら送る
   D.loadRecords().then(({ records }) => countRecords(records));

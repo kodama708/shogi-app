@@ -64,6 +64,7 @@ export class BoardView {
       el.replaceChildren();
       if (p) el.appendChild(pieceEl(p.t, p.c, this.bottom));
       el.classList.toggle('last', opt.last === i);
+      el.classList.toggle('good', opt.good === i);
       el.classList.toggle('last-from', opt.lastFrom === i);
       el.classList.toggle('selected', opt.selected === i);
       el.classList.toggle('target', tg.has(i));
