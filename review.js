@@ -58,6 +58,40 @@ export function aggregate(records, learnedAfter = 3) {
   return stats;
 }
 
+// 本の1手を見分ける名前：始まりの局面と、そこまでの手順。章がちがっても同じ手順なら同じ名前になる
+const moveKeys = new WeakMap();
+function keysOf(tree) {
+  let map = moveKeys.get(tree);
+  if (map) return map;
+  map = new Map();
+  const walk = (ns, path) => {
+    for (const n of ns) {
+      const p = `${path} ${n.usi}`;
+      map.set(n.id, p);
+      walk(n.children || [], p);
+    }
+  };
+  for (const s of tree.starts || [{ sfen: '', root: tree.root }]) walk(s.root, s.sfen);
+  moveKeys.set(tree, map);
+  return map;
+}
+
+// 記録から、続けて正解できている（覚えた）手を集める
+export function knownMoves(records, books, learnedAfter = 3) {
+  const streak = new Map();
+  const sorted = [...records].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  for (const r of sorted) {
+    const tree = books[r.chapter];
+    if (!tree) continue;
+    const keys = keysOf(tree);
+    for (const m of r.moves || []) {
+      const k = keys.get(m.id);
+      if (k) streak.set(k, m.ok ? (streak.get(k) || 0) + 1 : 0);
+    }
+  }
+  return new Set([...streak].filter(([, n]) => n >= learnedAfter).map(([k]) => k));
+}
+
 export function leafState(stat) {
   if (!stat || stat.runs === 0) return 'unseen';
   if (stat.learned) return 'learned';
@@ -91,13 +125,16 @@ export function moveFromUsi(pos, usi) {
 // 1回ぶんの出題を進める係。画面はこれを呼んで、返ってきたことを見せる。
 // 出題するのは、四間飛車側の手と、居飛車番の問題の手。ほかの手はアプリが指す（autoMove）
 export class Session {
-  constructor(tree, chapterKey, stats, rng = Math.random) {
+  // known：覚えた手（knownMoves）。渡すと、覚えた所を飛ばして途中から始める
+  // leaf：出す枝を決めておくとき（「初手から」で同じ枝をやり直す）
+  constructor(tree, chapterKey, stats, rng = Math.random, { known = null, leaf = null } = {}) {
     this.tree = tree;
     this.key = chapterKey;
     this.stats = stats;
     this.rng = rng;
     this.me = userColor(tree);
-    this.target = pickLeaf(chapterLeaves(tree), stats, chapterKey, rng);
+    const all = chapterLeaves(tree);
+    this.target = all.find((l) => l.leaf === leaf) || pickLeaf(all, stats, chapterKey, rng);
     this.start = this.target.start;
     this.pos = this.start.pos;
     this.kids = this.start.root; // 今の局面から次に指せる本の手
@@ -110,6 +147,33 @@ export class Session {
     this.missedQ = [];           // 1回目で正解できなかった問題番号
     this.wrongMoves = [];        // 今の問題で指した間違い（同じ手は1つ）
     this.misses = [];            // 間違えた問題：{ q, pos, prev, wrong: [手], book: 手, bookText, mine }
+    this.skipped = 0;            // 覚えたので飛ばした手の数
+    if (known) this._skipKnown(known);
+  }
+
+  // 覚えた所を飛ばす。まだ覚えていない最初の問題の、1つ前の手（相手の手）から始める。
+  // 枝を丸ごと覚えたあと（たまに出る）は、忘れていないか見るために初手から
+  _skipKnown(known) {
+    if (this.stats.get(`${this.key}#${this.target.leaf}`)?.learned) return;
+    const keys = keysOf(this.tree);
+    const path = this.target.path;
+    const bad = path.findIndex((n) => n.kind === 'mistake'); // 失敗例の手は、画面で見せてから進む
+    let turn = this.pos.turn;
+    let last = -1;
+    let stop = -1;
+    for (let i = 0; i < path.length; i++) {
+      const asked = turn === this.me ? bad < 0 || i < bad : isQuiz(path[i]);
+      if (asked) {
+        last = i;
+        if (!known.has(keys.get(path[i].id))) { stop = i; break; }
+      }
+      turn = turn === S.SENTE ? S.GOTE : S.SENTE;
+    }
+    if (stop < 0) stop = last; // 全部覚えた手でも、最後の問題は聞く
+    let end = stop - 1;
+    if (bad >= 0) end = Math.min(end, bad);
+    for (let i = 0; i < end; i++) this._play(path[i]);
+    this.skipped = this.history.length;
   }
 
   // 今の局面で答えを聞いている本の問題番号（なければ null）。

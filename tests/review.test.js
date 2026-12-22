@@ -133,5 +133,29 @@ const play = (sess, answers) => {
   { const s = at(3); ans(s, '7g7f'); s.autoMove(); s.autoMove(); check('居飛車番の問題番号', [s.quizTurn, s.questionTrail], [true, [1, 2, 5]]); }
   check('記録の形は変わらない', Object.keys((() => { const s = at(2); ans(s, '7g7f'); return s.record(); })()), ['version', 'at', 'chapter', 'leaf', 'clean', 'moves']); }
 
+// 覚えた所を飛ばす
+{ const B = { 'vol1/01': tree }; const one = () => 0; // 0 なら最初の枝
+  const run = (o = {}) => { const s = new R.Session(tree, 'vol1/01', o.stats || new Map(), one, o); return s; };
+  const solve = (at, bad = null) => { const s = run(); while (!s.done) { if (!s.myTurn) { s.autoMove(); continue; }
+    const n = s.correctNode(); if (n.usi === bad) s.answer(S.legalMoves(s.pos).find((m) => !s.kids.some((k) => R.moveFromUsi(s.pos, k.usi) === m)));
+    s.answer(R.moveFromUsi(s.pos, n.usi)); } return s.record(new Date(at)); };
+  const r = [1, 2, 3].map((d) => solve(d * 1e6));
+  const path = R.leavesOf(tree.root)[0].path;
+  check('2回ではまだ覚えていない', R.knownMoves(r.slice(0, 2), B).size, 0);
+  const known = R.knownMoves(r, B);
+  check('3回続けて正解した手だけ', known.size, path.filter((n, i) => i % 2 === 0).length);
+  check('何も覚えていなければ初手から', run({ known: new Set() }).skipped, 0);
+  check('覚えた枝は初手から', run({ known, stats: R.aggregate(r) }).skipped, 0);
+  { const s = run({ known }); check('全部覚えた手でも最後の問題は聞く', [s.skipped, s.history.length], [path.length - 2, path.length - 2]);
+    s.autoMove(); check('相手の手のあと、自分の番', [s.myTurn, s.correctNode().id], [true, path[path.length - 1].id]);
+    s.answer(R.moveFromUsi(s.pos, s.correctNode().usi)); const x = s.record();
+    check('飛ばした手は記録に入れない', [x.leaf, x.clean, x.moves.length], [path[path.length - 1].id, true, 1]); }
+  { const miss = R.knownMoves([...r, solve(9e6, path[2].usi)], B); const s = run({ known: miss });
+    check('間違えたら、次はその問題の直前から', s.skipped, 1); }
+  { const s = run({ leaf: L[1] }); check('枝を決めて初手から', [s.skipped, s.target.leaf], [0, L[1]]); }
+  { const copy = JSON.parse(JSON.stringify(tree)); const s = new R.Session(copy, 'vol2/01', new Map(), one, { known });
+    check('ほかの章でも、同じ手順なら飛ばす', s.skipped, path.length - 2); }
+}
+
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

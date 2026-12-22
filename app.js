@@ -90,7 +90,7 @@ async function loadAll() {
   app.settings = settings;
   await D.sendPending();
   const { records, note: n2 } = await D.loadRecords();
-  app.stats = R.aggregate(records, app.settings.learnedAfter);
+  countRecords(records);
   if (app.mode === 'home') renderHome(D.hasToken() ? (n1 || n2) : n2);
 }
 
@@ -261,6 +261,7 @@ function startBoard(mode, bottom, start = null) {
   $('controls-review').hidden = mode !== 'review';
   $('controls-why').hidden = true;
   $('btn-again').hidden = true;
+  $('btn-first').hidden = true;
   showScreen('game');
 }
 
@@ -280,16 +281,31 @@ function chapterByKey(key) {
   return key === 'sample/00' ? sampleTree() : app.books[key];
 }
 
-async function startReview(key) {
+// 記録を数え直す：枝ごとの状態と、覚えた手
+function countRecords(records) {
+  app.stats = R.aggregate(records, app.settings.learnedAfter);
+  app.known = R.knownMoves(records, app.books, app.settings.learnedAfter);
+}
+
+// leaf を渡すと、その枝を初手から（「初手から」ボタン）
+async function startReview(key, leaf = null) {
   const tree = chapterByKey(key);
   app.chapterKey = key;
-  const s = new R.Session(tree, key, app.stats);
+  const s = new R.Session(tree, key, app.stats, Math.random, leaf ? { leaf } : { known: app.known });
   app.session = s;
   startBoard('review', s.me, s.start);
+  for (const h of s.history) pushMove(h.move); // 覚えていて飛ばした所
+  $('btn-first').hidden = !s.skipped;
   const ch = allChapters().find((c) => c.key === key);
   $('game-title').textContent = [ch.label, ch.title, s.start.name].filter(Boolean).join('　');
   $('btn-again').textContent = s.start.name ? '次の問題' : 'もう一回';
   render();
+  if (s.skipped) {
+    app.busy = true;
+    setMessage(`覚えた${s.skipped}手は飛ばしました`, 'muted');
+    await wait(900);
+    if (app.session !== s) return;
+  }
   await reviewStep(s);
 }
 
@@ -317,6 +333,7 @@ async function reviewStep(s) {
 
 async function reviewAnswer(move) {
   const s = app.session;
+  $('btn-first').hidden = true; // 答え始めたら、やり直しの入口は出さない
   const res = s.answer(move);
   if (res.result === 'correct') {
     pushMove(move);
@@ -382,7 +399,7 @@ function finishReview(s) {
   setMessage(miss === 0 ? `ノーミス！ ${what}は終わりです` : `${what}は終わりです（${miss}手まちがえた${where}）`, miss === 0 ? 'good' : 'muted');
   $('btn-again').hidden = false;
   // 記録をすぐ数え直して、送れるなら送る
-  D.loadRecords().then(({ records }) => { app.stats = R.aggregate(records, app.settings.learnedAfter); });
+  D.loadRecords().then(({ records }) => countRecords(records));
   D.sendPending();
 }
 
@@ -543,6 +560,7 @@ $('btn-back').addEventListener('click', () => {
   if (app.mode === 'review' && !app.session?.done && app.history.length && !confirm('途中でやめますか？（この回は記録しません）')) return;
   goHome();
 });
+$('btn-first').addEventListener('click', () => startReview(app.chapterKey, app.session.target.leaf));
 $('btn-again').addEventListener('click', () => startReview(app.chapterKey));
 $('btn-undo').addEventListener('click', () => {
   const h = app.history.pop();
