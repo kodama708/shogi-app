@@ -277,15 +277,21 @@ async function startReview(key) {
 async function reviewStep(s) {
   while (!s.done && !s.myTurn) {
     app.busy = true;
-    setMessage('相手の番…', 'muted');
+    if (!s.inMistake) setMessage('相手の番…', 'muted');
     await wait(450);
     if (app.session !== s) return;
-    const { move } = s.opponentMove();
+    const { move, node, mistake } = s.autoMove();
     pushMove(move);
     render();
+    if (mistake) {
+      setMessage(`もし ${node.kifu} と指したら…（本の失敗例）`, 'wrong');
+      await wait(1400);
+      if (app.session !== s) return;
+    }
   }
   app.busy = false;
   if (s.done) return finishReview(s);
+  if (s.quizTurn && s.tries === 0) return setMessage('居飛車番です。次の一手は？', 'ask');
   setMessage(s.tries === 0 ? (app.history.length === 0 && app.startLast ? `${app.startLast.text}まで。次の一手は？` : '次の一手は？') : '違います。もう一度', s.tries === 0 ? 'ask' : 'wrong');
 }
 
@@ -310,7 +316,8 @@ async function reviewAnswer(move) {
   if (res.result === 'retry') {
     app.busy = false;
     render();
-    setMessage(res.refute ? '本の失敗例です。もう一度' : '違います。もう一度', 'wrong');
+    const again = s.quizTurn ? 'もう一度（居飛車番）' : 'もう一度';
+    setMessage(`${res.refute ? '本の失敗例です。' : res.other ? '本の別の手順の手です。答えは別の手。' : '違います。'}${again}`, 'wrong');
     return;
   }
   // 2回目も違った：正解を見せて進む

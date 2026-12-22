@@ -43,7 +43,7 @@ const play = (sess, answers) => {
       const r = sess.answer(m);
       log.push(r.result + (r.refute ? '(咎め' + r.refute.length + '手)' : ''));
       if (r.result === 'reveal') sess.playCorrect();
-    } else { log.push(sess.opponentMove().node.kifu); }
+    } else { log.push(sess.autoMove().node.kifu); }
   }
   return log;
 };
@@ -77,6 +77,38 @@ const play = (sess, answers) => {
   const s = new R.Session(tree, 'vol1/01', new Map(), () => (target + 0.5) / 3);
   const log = play(s, ['7g7f', '6g6f', '2h6h']);
   check('相手が変化Aへ', log, ['correct','△３四歩','correct','△６二銀','correct','△４二玉']); }
+
+// ---- 居飛車番の問題（手順は自作。本の中身ではない） ----
+{ const { tree: q } = memoToTree(`# 9巻 第9章 試し
+四間飛車側: 先手
+本線: ▲７六歩 △３四歩 ▲６六歩 △８四歩 ▲６八飛
+変化A（本線の4手目から）: △４二玉{居飛車番} ▲６八飛
+失敗1（本線の4手目から）: △６二玉 ▲６八飛
+失敗2（本線の3手目から）: ▲２二角成 △同銀{居飛車番} ▲６八飛 △３三銀{居飛車番}
+失敗3（本線の3手目から）: ▲９六歩 △８四歩`);
+  const ls = R.leavesOf(q.root);
+  check('居飛車番の問題がある失敗例の先だけ、枝に入る', ls.map((l) => l.path.map((n) => n.kifu).slice(2).join('')),
+    ['▲６六歩△８四歩▲６八飛', '▲６六歩△４二玉▲６八飛', '▲２二角成△同　銀▲６八飛△３三銀']);
+  const at = (i) => new R.Session(q, 'x', new Map(), () => (i + 0.5) / 3);
+  { const s = at(0);
+    check('居飛車番でない枝では相手の手として流れる', play(s, ['7g7f', '6g6f', '2h6h']), ['correct', '△３四歩', 'correct', '△８四歩', 'correct']); }
+  { const s = at(1);
+    check('居飛車番：別の手順の手 → 失敗例 → 答えを見せて進む', play(s, ['7g7f', '6g6f', '8c8d', '5a6b', '2h6h']),
+      ['correct', '△３四歩', 'correct', 'retry', 'reveal(咎め2手)', 'correct']); }
+  { const s = at(1); play({ get done() { return s.quizTurn; }, get myTurn() { return s.myTurn; }, get pos() { return s.pos; }, answer: (m) => s.answer(m), autoMove: () => s.autoMove() }, ['7g7f', '6g6f']);
+    const r = s.answer(R.moveFromUsi(s.pos, '8c8d'));
+    check('別の手順の手は「答えではない」', [r.result, r.other, r.refute], ['retry', true, null]);
+    check('答えを見せるときは居飛車番の手', s.correctNode().kifu, '△４二玉');
+    s.answer(R.moveFromUsi(s.pos, '5a4b'));
+    check('やり直しの記録', s.results.at(-1).ok, false); }
+  { const s = at(2); const log = [];
+    const ans = ['7g7f', '3a2b', '2b3c'];
+    while (!s.done) {
+      if (s.myTurn) log.push((s.quizTurn ? '居' : '') + s.answer(R.moveFromUsi(s.pos, ans.shift())).result);
+      else { const m = s.autoMove(); log.push(m.node.kifu + (m.mistake ? '(失敗例)' : '')); }
+    }
+    check('失敗例はアプリが指し、その先で居飛車番を出題', log, ['correct', '△３四歩', '▲２二角成(失敗例)', '居correct', '▲６八飛', '居correct']);
+    check('ノーミスの記録', [s.record().clean, s.record().leaf === ls[2].leaf, s.results.length], [true, true, 3]); } }
 
 console.log(`\n${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

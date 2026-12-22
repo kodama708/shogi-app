@@ -62,7 +62,7 @@ check('章のまとめ', R.chapterSummary(tree, 'x', new Map()).total, 2);
   const r = s.answer(R.moveFromUsi(s.pos, '8h3c+'));
   check('失敗例は咎め方が返る', [r.result, r.refute.map((n) => n.kifu)], ['retry', ['▲３三角成', '△同　桂']]);
   s.answer(R.moveFromUsi(s.pos, '8h2b+'));
-  check('相手の手', s.opponentMove().node.kifu, '△同　銀'); }
+  check('相手の手', s.autoMove().node.kifu, '△同　銀'); }
 
 // 図の最後の手のマスで取る手は「同」と書ける
 { const t = memoToTree(`${head}局面 問3: △２二馬まで\n後手の持ち駒: なし\n${init.replace('v角', 'v馬')}先手の持ち駒: なし\n本線: ▲同角成`).tree;

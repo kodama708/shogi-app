@@ -6,19 +6,27 @@ export const WEIGHT = { unseen: 10, lastWrong: 8, learning: 4, learned: 1 };
 
 export const userColor = (tree) => (tree.side === 'gote' ? S.GOTE : S.SENTE);
 
-// 出題する枝（失敗例の先は数えない）。枝 = 行き止まりの手の番号
-export function leavesOf(nodes) {
+// 居飛車番の問題の答えになっている手
+export const isQuiz = (n) => !!n.quiz && n.kind !== 'mistake';
+
+// 出題する枝。枝 = 行き止まりの手の番号
+// 失敗例の先はふつう数えないが、その先に居飛車番の問題があるときは枝に入れる
+// （アプリが失敗例の手を代わりに指してから出題する）。inMistake = すでに失敗例の先にいるか
+export function leavesOf(nodes, inMistake = false) {
   const out = [];
-  const walk = (ns, path) => {
+  // quizSeen：最後に失敗例へ入ってから、居飛車番の問題を通ったか
+  const walk = (ns, path, zone, quizSeen) => {
     for (const n of ns) {
-      if (n.kind === 'mistake') continue;
+      const enter = n.kind === 'mistake';
+      const z = zone || enter;
+      const q = enter ? false : quizSeen || isQuiz(n);
       const p = [...path, n];
-      const kids = (n.children || []).filter((k) => k.kind !== 'mistake');
-      if (kids.length === 0) out.push({ leaf: n.id, path: p });
-      else walk(kids, p);
+      const kids = n.children || [];
+      if (!kids.some((k) => k.kind !== 'mistake') && (!z || q)) out.push({ leaf: n.id, path: p });
+      walk(kids, p, z, q);
     }
   };
-  walk(nodes, []);
+  walk(nodes, [], inMistake, inMistake);
   return out;
 }
 
@@ -81,6 +89,7 @@ export function moveFromUsi(pos, usi) {
 }
 
 // 1回ぶんの出題を進める係。画面はこれを呼んで、返ってきたことを見せる。
+// 出題するのは、四間飛車側の手と、居飛車番の問題の手。ほかの手はアプリが指す（autoMove）
 export class Session {
   constructor(tree, chapterKey, stats, rng = Math.random) {
     this.tree = tree;
@@ -95,12 +104,24 @@ export class Session {
     this.history = [];           // { pos（指す前）, move, node }
     this.results = [];           // { id, tries, ok }
     this.tries = 0;
+    this.inMistake = false;      // 居飛車番の問題のために、失敗例の先へ入っているか
     this.done = false;
   }
 
   get lastMove() { return this.history.length ? this.history[this.history.length - 1].move : null; }
-  get myTurn() { return !this.done && this.pos.turn === this.me; }
   goodKids() { return this.kids.filter((k) => k.kind !== 'mistake'); }
+
+  // 狙っている枝の、次の手
+  nextNode() { return this.kids.find((k) => this.target.path.some((p) => p.id === k.id)) || null; }
+
+  // 居飛車番の問題の番か
+  get quizTurn() { return !this.done && this.pos.turn !== this.me && isQuiz(this.nextNode()); }
+  // 答える番か（四間飛車側の番、または居飛車番の問題）
+  get myTurn() {
+    if (this.done) return false;
+    if (this.pos.turn !== this.me) return this.quizTurn;
+    return !this.inMistake && this.nextNode().kind !== 'mistake';
+  }
 
   _play(node) {
     const move = moveFromUsi(this.pos, node.usi);
@@ -108,29 +129,32 @@ export class Session {
     this.history.push({ pos: this.pos, move, node });
     this.pos = S.applyMove(this.pos, move);
     this.kids = node.children || [];
-    if (this.goodKids().length === 0) this.done = true;
+    if (node.kind === 'mistake') this.inMistake = true;
+    if (node.id === this.target.leaf) this.done = true;
+    else if (!this.nextNode()) {
+      // 狙いから外れたら、ここから先の枝で選び直す
+      const rest = leavesOf(this.kids, this.inMistake);
+      if (rest.length && this.goodKids().length) this.target = pickLeaf(rest, this.stats, this.key, this.rng);
+      else this.done = true;
+    }
     return { move, node };
   }
 
-  // 相手の番：狙っている枝に向かう手を指す
-  opponentMove() {
-    const good = this.goodKids();
-    const inTarget = this.target && good.find((k) => this.target.path.some((p) => p.id === k.id));
-    let node = inTarget;
-    if (!node) {
-      // 狙いから外れていたら、ここから先の枝で選び直す
-      this.target = pickLeaf(leavesOf(good), this.stats, this.key, this.rng);
-      node = good.find((k) => this.target.path[0].id === k.id);
-    }
-    return this._play(node);
+  // 答える番でないとき：狙っている枝に向かう手をアプリが指す
+  // mistake: true なら、居飛車番の問題のために失敗例の手を指した
+  autoMove() {
+    const r = this._play(this.nextNode());
+    return { ...r, mistake: r.node.kind === 'mistake' };
   }
 
-  // 自分の番：答えを確かめる
-  // 返り値 { result: 'correct' | 'retry' | 'reveal', node?, refute? }
+  // 答えを確かめる
+  // 返り値 { result: 'correct' | 'retry' | 'reveal', node?, refute?, other? }
+  // other: 居飛車番の問題で、本のほかの手順に出てくる手（答えではない）を指した
   answer(move) {
+    const quiz = this.quizTurn;
     const usi = toUsi(move);
     const hit = this.kids.find((k) => k.usi === usi);
-    if (hit && hit.kind !== 'mistake') {
+    if (hit && (quiz ? isQuiz(hit) : hit.kind !== 'mistake')) {
       this.results.push({ id: hit.id, tries: this.tries + 1, ok: this.tries === 0 });
       this.tries = 0;
       this._play(hit);
@@ -138,8 +162,9 @@ export class Session {
     }
     this.tries++;
     const refute = hit && hit.kind === 'mistake' ? mistakeLine(hit) : null;
-    if (this.tries === 1) return { result: 'retry', refute };
-    return { result: 'reveal', refute, node: this.correctNode() };
+    const other = !!hit && hit.kind !== 'mistake';
+    if (this.tries === 1) return { result: 'retry', refute, other };
+    return { result: 'reveal', refute, other, node: this.correctNode() };
   }
 
   // 2回間違えたあと：正解を指して進める
@@ -150,11 +175,8 @@ export class Session {
     return this._play(node);
   }
 
-  // 正解（狙っている枝の手を優先）
-  correctNode() {
-    const good = this.goodKids();
-    return good.find((k) => this.target && this.target.path.some((p) => p.id === k.id)) || good[0];
-  }
+  // 正解（答える番のときは、狙っている枝の次の手）
+  correctNode() { return this.nextNode(); }
 
   record(now = new Date()) {
     const leaf = this.history[this.history.length - 1].node.id;
