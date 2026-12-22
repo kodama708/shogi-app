@@ -16,7 +16,8 @@ try {
   let count = 0;
   const walk = (ns) => ns.forEach((n) => { count++; walk(n.children); });
   walk(tree.root);
-  console.log(`できた: ${outPath}（${count}手、次の番号 n${tree.nextId}）`);
+  for (const s of tree.starts || []) walk(s.root);
+  console.log(`できた: ${outPath}（${tree.starts ? tree.starts.length + '局面、' : ''}${count}手、次の番号 n${tree.nextId}）`);
 } catch (e) {
   if (e instanceof MemoError) { console.error('止まった:', e.message); process.exit(1); }
   throw e;

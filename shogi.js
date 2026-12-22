@@ -276,3 +276,44 @@ export function perft(pos, depth) {
   for (const m of ms) n += perft(applyMove(pos, m), depth - 1);
   return n;
 }
+
+// ---- 局面を1行の文字にする・戻す（SFEN 形式） ----
+
+export function toSfen(pos) {
+  const rows = [];
+  for (let y = 0; y < 9; y++) {
+    let row = '', empty = 0;
+    for (let x = 0; x < 9; x++) {
+      const p = pos.board[y * 9 + x];
+      if (!p) { empty++; continue; }
+      if (empty) { row += empty; empty = 0; }
+      row += p.c === SENTE ? p.t : p.t.toLowerCase();
+    }
+    rows.push(row + (empty || ''));
+  }
+  let hand = '';
+  for (const c of [SENTE, GOTE]) {
+    for (const t of HAND_ORDER) {
+      const n = pos.hands[c][t];
+      if (n) hand += (n > 1 ? n : '') + (c === SENTE ? t : t.toLowerCase());
+    }
+  }
+  return `${rows.join('/')} ${pos.turn === SENTE ? 'b' : 'w'} ${hand || '-'} 1`;
+}
+
+export function fromSfen(sfen) {
+  const [b, turn, hand] = sfen.trim().split(/\s+/);
+  const board = [];
+  for (const m of b.replace(/\//g, '').matchAll(/(\d)|(\+?)([a-zA-Z])/g)) {
+    if (m[1]) for (let k = 0; k < +m[1]; k++) board.push(null);
+    else board.push({ t: m[2] + m[3].toUpperCase(), c: m[3] === m[3].toUpperCase() ? SENTE : GOTE });
+  }
+  if (board.length !== 81) throw new Error('局面の書き方が正しくない: ' + sfen);
+  const hands = [emptyHand(), emptyHand()];
+  if (hand && hand !== '-') {
+    for (const m of hand.matchAll(/(\d*)([a-zA-Z])/g)) {
+      hands[m[2] === m[2].toUpperCase() ? SENTE : GOTE][m[2].toUpperCase()] += +(m[1] || 1);
+    }
+  }
+  return { board, hands, turn: turn === 'w' ? GOTE : SENTE };
+}

@@ -29,6 +29,7 @@ const app = {
   busy: false,           // 相手の手や咎め方を流している間は触れない
   session: null,
   chapterKey: null,
+  startLast: null,       // 問題図の最後の手 { to, text }（初手から始まるときは null）
   pendingPromote: null,
 };
 
@@ -115,7 +116,8 @@ function targets() {
 }
 
 function lastMove() {
-  return app.history.length ? app.history[app.history.length - 1].move : null;
+  if (app.history.length) return app.history[app.history.length - 1].move;
+  return app.startLast ? { to: app.startLast.to } : null;
 }
 
 function render() {
@@ -226,9 +228,10 @@ function userMove(move) {
   }
 }
 
-function startBoard(mode, bottom) {
+function startBoard(mode, bottom, start = null) {
   app.mode = mode;
-  app.pos = S.initialPosition();
+  app.pos = start ? start.pos : S.initialPosition();
+  app.startLast = start?.name ? { to: start.lastTo, text: start.last } : null;
   app.history = [];
   app.legal = S.legalMoves(app.pos);
   app.selected = null;
@@ -262,9 +265,10 @@ async function startReview(key) {
   app.chapterKey = key;
   const s = new R.Session(tree, key, app.stats);
   app.session = s;
-  startBoard('review', s.me);
+  startBoard('review', s.me, s.start);
   const ch = allChapters().find((c) => c.key === key);
-  $('game-title').textContent = `${ch.label}　${ch.title || ''}`;
+  $('game-title').textContent = [ch.label, ch.title, s.start.name].filter(Boolean).join('　');
+  $('btn-again').textContent = s.start.name ? '次の問題' : 'もう一回';
   render();
   await reviewStep(s);
 }
@@ -282,7 +286,7 @@ async function reviewStep(s) {
   }
   app.busy = false;
   if (s.done) return finishReview(s);
-  setMessage(s.tries === 0 ? '次の一手は？' : '違います。もう一度', s.tries === 0 ? 'ask' : 'wrong');
+  setMessage(s.tries === 0 ? (app.history.length === 0 && app.startLast ? `${app.startLast.text}まで。次の一手は？` : '次の一手は？') : '違います。もう一度', s.tries === 0 ? 'ask' : 'wrong');
 }
 
 async function reviewAnswer(move) {
@@ -346,7 +350,8 @@ function finishReview(s) {
   const rec = s.record();
   D.saveRecord(rec);
   const miss = rec.moves.filter((m) => !m.ok).length;
-  setMessage(miss === 0 ? 'ノーミス！ この枝は終わりです' : `この枝は終わりです（${miss}手まちがえた）`, miss === 0 ? 'good' : 'muted');
+  const what = s.start.name ? 'この問題' : 'この枝';
+  setMessage(miss === 0 ? `ノーミス！ ${what}は終わりです` : `${what}は終わりです（${miss}手まちがえた）`, miss === 0 ? 'good' : 'muted');
   $('btn-again').hidden = false;
   // 記録をすぐ数え直して、送れるなら送る
   D.loadRecords().then(({ records }) => { app.stats = R.aggregate(records, app.settings.learnedAfter); });

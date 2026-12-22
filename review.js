@@ -22,6 +22,17 @@ export function leavesOf(nodes) {
   return out;
 }
 
+// 章の始まりの局面。ふつうの章は初期局面の1つだけ、問題図から始める章は問題ごとに1つ
+export function startsOf(tree) {
+  if (!tree.starts) return [{ name: null, last: null, lastTo: null, pos: S.initialPosition(), root: tree.root }];
+  return tree.starts.map((s) => ({ name: s.name, last: s.last, lastTo: s.lastTo, pos: S.fromSfen(s.sfen), root: s.root }));
+}
+
+// 章のすべての枝（どの局面から始まるかつき）
+export function chapterLeaves(tree) {
+  return startsOf(tree).flatMap((start) => leavesOf(start.root).map((l) => ({ ...l, start })));
+}
+
 // 記録から、枝ごとの状態を数え直す
 export function aggregate(records, learnedAfter = 3) {
   const stats = new Map();
@@ -58,7 +69,7 @@ export function pickLeaf(leaves, stats, chapterKey, rng = Math.random) {
 }
 
 export function chapterSummary(tree, chapterKey, stats) {
-  const ls = leavesOf(tree.root);
+  const ls = chapterLeaves(tree);
   const count = { unseen: 0, lastWrong: 0, learning: 0, learned: 0 };
   for (const l of ls) count[leafState(stats.get(`${chapterKey}#${l.leaf}`))]++;
   return { total: ls.length, ...count };
@@ -77,12 +88,13 @@ export class Session {
     this.stats = stats;
     this.rng = rng;
     this.me = userColor(tree);
-    this.pos = S.initialPosition();
-    this.kids = tree.root;       // 今の局面から次に指せる本の手
+    this.target = pickLeaf(chapterLeaves(tree), stats, chapterKey, rng);
+    this.start = this.target.start;
+    this.pos = this.start.pos;
+    this.kids = this.start.root; // 今の局面から次に指せる本の手
     this.history = [];           // { pos（指す前）, move, node }
     this.results = [];           // { id, tries, ok }
     this.tries = 0;
-    this.target = pickLeaf(leavesOf(tree.root), stats, chapterKey, rng);
     this.done = false;
   }
 

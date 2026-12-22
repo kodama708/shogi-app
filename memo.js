@@ -12,6 +12,14 @@
 // - 「〜の N手目から」の N は、初手から数えた手数。その手が新しい分岐の最初の手になる
 // - 失敗の最初の手が本の失敗例、そのあとが咎め方
 // - 居飛車番の問題の手は、手のすぐ後ろに {居飛車番} と書く（例：△７七角成{居飛車番}）。木では quiz: true になる
+//
+// 途中の局面から始める章（初手からの手順がないもの）は、問題図ごとに「局面」の行と盤を書く：
+//   局面 問212 p250: △２四桂まで
+//   後手の持ち駒: 香歩
+//   |v香 竜 ・ ・ ・v金 ・v桂v香|   ← 9段。後手の駒は前に v、先手の駒は前に空白、空きマスは「 ・」
+//   先手の持ち駒: 角桂歩
+//   本線 p251: ▲２二角 …            ← 手数はこの局面から 1手目と数える
+// - 「本線」「変化A」「失敗1」の名前は局面ごとに別々（次の「局面」の行でリセットされる）
 
 import * as S from './shogi.js';
 
@@ -40,6 +48,65 @@ function loose(text) {
 }
 
 export class MemoError extends Error {}
+
+const PIECE_OF = {
+  歩: 'P', 香: 'L', 桂: 'N', 銀: 'S', 金: 'G', 角: 'B', 飛: 'R', 玉: 'K', 王: 'K',
+  と: '+P', 杏: '+L', 圭: '+N', 全: '+S', 馬: '+B', 竜: '+R', 龍: '+R',
+};
+const FULL_SET = { P: 18, L: 4, N: 4, S: 4, G: 4, B: 2, R: 2, K: 2 };
+const KANJI_COUNT = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+
+function parseBoardRow(text, where) {
+  const cells = [...text.matchAll(/([ v])([^ v])/g)];
+  if (cells.length !== 9 || cells.map((m) => m[0]).join('') !== text) {
+    throw new MemoError(`${where}：盤の1段は9マス（「 歩」「v歩」「 ・」の2文字ずつ）で書く「${text}」`);
+  }
+  return cells.map(([, v, ch]) => {
+    if (ch === '・') return null;
+    if (!PIECE_OF[ch]) throw new MemoError(`${where}：分からない駒「${ch}」`);
+    return { t: PIECE_OF[ch], c: v === 'v' ? S.GOTE : S.SENTE };
+  });
+}
+
+// 「角桂歩四」「飛 歩2」「なし」
+function parseHand(text, where) {
+  const h = { R: 0, B: 0, G: 0, S: 0, N: 0, L: 0, P: 0 };
+  const t = text.replace(/[\s　]/g, '').replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0));
+  if (t === 'なし') return h;
+  const re = /([飛角金銀桂香歩])(十[一二三四五六七八]?|[一二三四五六七八九]|\d+)?/g;
+  let m, used = 0;
+  while ((m = re.exec(t))) {
+    used += m[0].length;
+    const n = !m[2] ? 1 : /^\d/.test(m[2]) ? +m[2]
+      : m[2][0] === '十' ? 10 + (KANJI_COUNT[m[2][1]] || 0) : KANJI_COUNT[m[2]];
+    h[PIECE_OF[m[1]]] += n;
+  }
+  if (!t || used !== t.length) throw new MemoError(`${where}：持ち駒の書き方が分からない「${text}」`);
+  return h;
+}
+
+// 書き写した局面がおかしくないかを確かめる
+function checkPosition(pos, where, warnings) {
+  const count = { P: 0, L: 0, N: 0, S: 0, G: 0, B: 0, R: 0, K: 0 };
+  const kings = [0, 0];
+  const pawns = new Set();
+  pos.board.forEach((p, i) => {
+    if (!p) return;
+    count[p.t.replace('+', '')]++;
+    if (p.t === 'K') kings[p.c]++;
+    if (p.t === 'P') {
+      const k = `${p.c}-${S.fileOf(i)}`;
+      if (pawns.has(k)) throw new MemoError(`${where}：${S.fileOf(i)}筋が二歩になっている`);
+      pawns.add(k);
+    }
+  });
+  for (const h of pos.hands) for (const t of S.HAND_ORDER) count[t] += h[t];
+  if (kings[0] !== 1 || kings[1] !== 1) throw new MemoError(`${where}：玉が1枚ずつない（先手${kings[0]}・後手${kings[1]}）`);
+  const diff = Object.keys(FULL_SET).filter((t) => count[t] !== FULL_SET[t])
+    .map((t) => `${S.PIECE_NAME[t]}が${count[t]}枚（正しくは${FULL_SET[t]}枚）`);
+  if (diff.length) warnings.push(`${where}：駒の合計が合わない。${diff.join('、')}`);
+  if (S.inCheck(pos, 1 - pos.turn)) throw new MemoError(`${where}：手番でない側の玉に王手がかかっている`);
+}
 
 function parseHeader(line, meta) {
   let m;
@@ -118,8 +185,11 @@ function findMove(pos, text, prevMove, where) {
 // メモの文字 → 手順の木。old（前に作った木）があれば、同じ手には同じ番号をつけ直す
 export function memoToTree(memoText, old = null) {
   const meta = { book: '四間飛車を指しこなす本', volume: null, chapter: null, title: '', side: null };
-  const lines = {};      // 手順の名前 → その手順の各手のノード（1手目から）
-  const root = [];
+  let lines = {};        // 手順の名前 → その手順の各手のノード（1手目から）
+  let root = [];
+  const starts = [];     // 途中の局面から始める章：問題図ごとの { name, page, sfen, last, lastTo, root }
+  let start = null;      // いま読んでいる局面（初手から始まる章では null）
+  let hadPlain = false;  // 初手からの手順が書かれているか
   const warnings = [];
   const oldIndex = new Map(); // 初手からの usi の並び → id
   let nextId = old?.nextId || 1;
@@ -132,16 +202,60 @@ export function memoToTree(memoText, old = null) {
       }
     };
     walk(old.root, '');
+    for (const st of old.starts || []) walk(st.root, st.name);
   }
+
+  // 局面の盤と持ち駒を読み終えたら、始まりの局面にする
+  const closeStart = () => {
+    if (!start || start.pos) return;
+    const w = start.where;
+    if (start.rows.length !== 9) throw new MemoError(`${w}：盤が${start.rows.length}段しかない（9段要る）`);
+    if (!start.hands[0] || !start.hands[1]) throw new MemoError(`${w}：「先手の持ち駒」と「後手の持ち駒」の両方の行が要る（なければ「なし」）`);
+    start.pos = { board: start.rows.flat(), hands: start.hands, turn: start.turn };
+    checkPosition(start.pos, w, warnings);
+    const p = start.pos.board[start.lastTo];
+    if (!p || p.c === start.turn) throw new MemoError(`${w}：「${start.last}まで」なのに、そのマスに指した側の駒がない`);
+    start.out.sfen = S.toSfen(start.pos);
+  };
+  const endStart = () => {
+    if (!start) return;
+    closeStart();
+    if (!lines['本線']) throw new MemoError(`${start.where}：本線の行がない`);
+  };
 
   const textLines = memoText.split(/\r?\n/);
   textLines.forEach((raw, li) => {
     const line = raw.trim();
+    const lineNo = `メモ ${li + 1}行目`;
     if (!line || line.startsWith('//')) return;
     if (parseHeader(line, meta)) return;
-    const lineNo = `メモ ${li + 1}行目`;
     let name, base = null, startAt = 1, page = null, body;
     let m;
+    if ((m = line.match(/^局面\s+(\S+)\s*(?:p\s*(\d+))?\s*[:：]\s*([▲△☗☖]\S+?)\s*まで$/))) {
+      if (hadPlain) throw new MemoError(`${lineNo}：初手からの手順と「局面」は同じ章に書けない`);
+      endStart();
+      if (starts.some((s) => s.name === m[1])) throw new MemoError(`${lineNo}：局面「${m[1]}」がもう一つある`);
+      const last = normalize(m[3]);
+      const sq = last.match(/^([▲△])([１-９])([一二三四五六七八九])/);
+      if (!sq) throw new MemoError(`${lineNo}：最後の手はマスの名前で書く（例：△２四桂まで）`);
+      const lastTo = S.idx(S.ZEN_NUM.indexOf(sq[2]), S.KANJI_NUM.indexOf(sq[3]));
+      lines = {};
+      root = [];
+      const out = { name: m[1], page: m[2] ? +m[2] : null, sfen: null, last, lastTo, root };
+      starts.push(out);
+      start = { where: `${lineNo}（局面 ${m[1]}）`, rows: [], hands: [null, null], turn: sq[1] === '▲' ? S.GOTE : S.SENTE, last, lastTo, out, pos: null };
+      return;
+    }
+    if ((m = line.match(/^(先手|後手)の持ち駒\s*[:：]\s*(.*)$/))) {
+      if (!start || start.pos) throw new MemoError(`${lineNo}：持ち駒は「局面」の行のすぐ下に書く`);
+      start.hands[m[1] === '先手' ? S.SENTE : S.GOTE] = parseHand(m[2], lineNo);
+      return;
+    }
+    if ((m = line.match(/^\|([^|]*)\|/))) {
+      if (!start || start.pos) throw new MemoError(`${lineNo}：盤は「局面」の行のすぐ下に書く`);
+      start.rows.push(parseBoardRow(m[1], lineNo));
+      return;
+    }
     if ((m = line.match(/^本線\s*(?:p\s*(\d+))?\s*[:：]\s*(.*)$/))) {
       name = '本線'; page = m[1] ? +m[1] : null; body = m[2];
     } else if ((m = line.match(/^((?:変化|失敗)\S*?)\s*[（(]\s*(\S+?)の\s*(\d+)\s*手目から\s*[）)]\s*(?:p\s*(\d+))?\s*[:：]\s*(.*)$/))) {
@@ -152,12 +266,14 @@ export function memoToTree(memoText, old = null) {
     if (lines[name]) throw new MemoError(`${lineNo}：「${name}」という名前の手順がもう一つある`);
     const isMistake = name.startsWith('失敗');
 
+    if (start) closeStart(); else hadPlain = true;
+
     // 分岐のもとになる局面まで進める
-    let pos = S.initialPosition();
-    let prev = null;
+    let pos = start ? start.pos : S.initialPosition();
+    let prev = start ? { to: start.lastTo } : null;
     const nodes = [];
     let siblings = root;
-    let path = '';
+    let path = start ? start.out.name : '';
     if (base) {
       const bl = lines[base];
       if (!bl) throw new MemoError(`${lineNo}：もとの手順「${base}」がまだ出てきていない（先に書く）`);
@@ -188,7 +304,7 @@ export function memoToTree(memoText, old = null) {
         }
         continue;
       }
-      const where = `${lineNo}（${name} ${moveNo}手目）`;
+      const where = `${lineNo}（${start ? start.out.name + ' ' : ''}${name} ${moveNo}手目）`;
       if (tok.badMark) throw new MemoError(`${where} ${tok.move}：「${tok.badMark}」は分からない印（使えるのは {居飛車番} だけ）`);
       if (tok.quiz) {
         const sideTurn = meta.side === 'sente' ? S.SENTE : S.GOTE;
@@ -224,18 +340,20 @@ export function memoToTree(memoText, old = null) {
     lines[name] = nodes;
   });
 
-  if (!lines['本線']) throw new MemoError('本線の行がない');
+  if (start) endStart();
+  else if (!lines['本線']) throw new MemoError('本線の行がない');
   if (!meta.side) throw new MemoError('「四間飛車側: 先手」または「後手」の行がない');
   // 本線を先頭に並べる
   const sortKids = (ns) => {
     ns.sort((a, b) => (a.kind === 'main' ? -1 : 0) - (b.kind === 'main' ? -1 : 0));
     ns.forEach((n) => sortKids(n.children));
   };
-  sortKids(root);
+  if (starts.length) starts.forEach((s) => sortKids(s.root)); else sortKids(root);
 
   const tree = {
     book: meta.book, volume: meta.volume, chapter: meta.chapter, title: meta.title,
-    side: meta.side, start: 'startpos', nextId, root,
+    side: meta.side, start: starts.length ? 'positions' : 'startpos', nextId,
+    ...(starts.length ? { starts, root: [] } : { root }),
   };
   return { tree, warnings };
 }
