@@ -235,7 +235,8 @@ export function memoToTree(memoText, old = null) {
       if (hadPlain) throw new MemoError(`${lineNo}：初手からの手順と「局面」は同じ章に書けない`);
       endStart();
       if (starts.some((s) => s.name === m[1])) throw new MemoError(`${lineNo}：局面「${m[1]}」がもう一つある`);
-      const last = normalize(m[3]);
+      // 「△７三同銀」のような図の書き方は、マスが分かるようにそのまま残す
+      const last = m[3].replace(/[0-9]/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0)).replace(/☗/g, '▲').replace(/☖/g, '△');
       const sq = last.match(/^([▲△])([１-９])([一二三四五六七八九])/);
       if (!sq) throw new MemoError(`${lineNo}：最後の手はマスの名前で書く（例：△２四桂まで）`);
       const lastTo = S.idx(S.ZEN_NUM.indexOf(sq[2]), S.KANJI_NUM.indexOf(sq[3]));

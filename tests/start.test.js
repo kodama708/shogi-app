@@ -68,6 +68,10 @@ check('章のまとめ', R.chapterSummary(tree, 'x', new Map()).total, 2);
 { const t = memoToTree(`${head}局面 問3: △２二馬まで\n後手の持ち駒: なし\n${init.replace('v角', 'v馬')}先手の持ち駒: なし\n本線: ▲同角成`).tree;
   check('1手目の「同」', t.starts[0].root[0].usi, '8h2b+'); }
 
+// 「△３四同歩まで」のような図の書き方
+{ const t = memoToTree(`${head}局面 問4: △3四同歩まで\n後手の持ち駒: なし\n${init}先手の持ち駒: なし\n本線: ▲６六歩`).tree;
+  check('図の「△３四同歩まで」', [t.starts[0].last, t.starts[0].lastTo], ['△３四同歩', S.idx(3, 4)]); }
+
 // 書き写しの間違いに気づく
 const one = (b, hand = 'なし', last = '△３四歩') => `${head}局面 問1: ${last}まで\n後手の持ち駒: ${hand}\n${b}先手の持ち駒: なし\n本線: ▲６六歩`;
 check('駒の合計が合わなければ注意', memoToTree(one(init, '歩')).warnings.map((w) => w.includes('歩が19枚')), [true]);
