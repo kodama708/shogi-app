@@ -44,7 +44,7 @@ async function start() {
   engine.addMessageListener((l) => lines.push(l));
   await ask('usi', /^usiok/, 20000);
   const threads = (navigator.hardwareConcurrency || 1) >= 4 ? 2 : 1;
-  for (const o of ['USI_Hash value 32', `Threads value ${threads}`, 'PvInterval value 0', 'BookFile value no_book']) {
+  for (const o of ['USI_Hash value 32', `Threads value ${threads}`, 'PvInterval value 0', 'BookFile value no_book', 'EnteringKingRule value NoEnteringKing']) {
     engine.postMessage('setoption name ' + o);
   }
   await ask('isready', /^readyok/, 20000);
@@ -64,22 +64,35 @@ export function parseInfo(out) {
   };
 }
 
+// エンジンの返事から、候補手を点数つきで取り出す（よい順）。全部の候補がそろった、いちばん深い読みを使う
+export function parseCandidates(out) {
+  const byDepth = new Map();
+  for (const l of out) {
+    if (!/^info .*\bscore (cp|mate) /.test(l) || !/ pv /.test(l) || /\b(lower|upper)bound\b/.test(l)) continue;
+    const { cp, mate, depth, pv } = parseInfo([l]);
+    if (!byDepth.has(depth)) byDepth.set(depth, new Map());
+    byDepth.get(depth).set(+(l.match(/\bmultipv (\d+)/)?.[1] || 1), { usi: pv[0], cp, mate });
+  }
+  const most = Math.max(0, ...[...byDepth.values()].map((m) => m.size));
+  const deep = [...byDepth.entries()].filter(([, m]) => m.size === most).sort(([a], [b]) => b - a)[0];
+  return deep ? [...deep[1].entries()].sort(([a], [b]) => a - b).map(([, c]) => c) : [];
+}
+
 let now = null; // 今調べている仕事の wanted
 
-// 局面を ms ミリ秒調べる。同時に頼まれても1つずつ順に調べる
+// 仕事を1つ、順番待ちに入れる。position の行と go の行を送って、返事の行をそのまま返す
 // wanted：まだ答えが要るか。要らなくなった仕事は飛ばし、dropUnwanted で途中でも切り上げて null を返す
-export function analyze(sfen, ms, wanted = null) {
+function request(position, go, lines, maxMs, wanted) {
   const job = queue.then(async () => {
     try {
+      if (wanted && !wanted()) return null;
       await start();
       if (wanted && !wanted()) return null;
-      engine.postMessage('position sfen ' + sfen);
+      engine.postMessage('setoption name MultiPV value ' + lines);
+      engine.postMessage(position);
       now = wanted;
-      const out = await ask('go movetime ' + ms, /^bestmove/, ms + 12000).finally(() => { now = null; });
-      if (wanted && !wanted()) return null;
-      const r = parseInfo(out);
-      if (!r) throw new Error('エンジンが答えを出せませんでした');
-      return r;
+      const out = await ask(go, /^bestmove/, maxMs).finally(() => { now = null; });
+      return wanted && !wanted() ? null : out;
     } catch (e) {
       // 止まったエンジンは捨てて、次は起動からやり直す
       try { engine?.terminate(); } catch { /* 何もしない */ }
@@ -89,6 +102,26 @@ export function analyze(sfen, ms, wanted = null) {
   });
   queue = job.catch(() => {});
   return job;
+}
+
+// 局面を ms ミリ秒調べる。同時に頼まれても1つずつ順に調べる
+export async function analyze(sfen, ms, wanted = null) {
+  const out = await request('position sfen ' + sfen, 'go movetime ' + ms, 1, ms + 12000, wanted);
+  if (!out) return null;
+  const r = parseInfo(out);
+  if (!r) throw new Error('エンジンが答えを出せませんでした');
+  return r;
+}
+
+// 対局の相手の手を考える。moves：初手からの手（千日手が分かるように、手順ごと渡す）
+export async function candidates(moves, { nodes, ms, lines }, wanted = null) {
+  const position = 'position startpos' + (moves.length ? ' moves ' + moves.join(' ') : '');
+  const out = await request(position, nodes ? 'go nodes ' + nodes : 'go movetime ' + ms, lines, (ms || 0) + 20000, wanted);
+  if (!out) return null;
+  const list = parseCandidates(out);
+  if (list.length) return list;
+  const best = out.at(-1).split(' ')[1];
+  return /^(resign|win|none)$/.test(best) ? [] : [{ usi: best, cp: 0, mate: null }];
 }
 
 // 要らなくなった仕事の途中なら、すぐ切り上げさせる

@@ -61,11 +61,13 @@ export function sideText(r, names = ['四間飛車', '居飛車']) {
 }
 
 // 間違えた手と本の手の差。moverIsMe：答える側が四間飛車か（居飛車番の問題では false）
-export function verdict(wrong, book, moverIsMe) {
+// best：比べる相手の呼び名（対局の振り返りでは「最善の手」）
+export function verdict(wrong, book, moverIsMe, best = '本の手') {
   const d = (moverIsMe ? 1 : -1) * (book.score - wrong.score);
-  if (d >= 1000) return '本の手のほうが、はっきりよいです。';
-  if (d >= 300) return '本の手のほうがよいです。';
-  if (d >= 100) return '本の手のほうが少しよいです。';
+  if (d >= 1000) return `${best}のほうが、はっきりよいです。`;
+  if (d >= 300) return `${best}のほうがよいです。`;
+  if (d >= 100) return `${best}のほうが少しよいです。`;
   if (d > -100) return 'エンジンでは、ほとんど差がありません。';
+  if (best !== '本の手') return '調べ直すと、あなたの手も悪くありません。';
   return 'エンジンでは、あなたの手のほうが高い点数です。本の狙いとは意見が分かれるところです。';
 }

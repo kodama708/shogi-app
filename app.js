@@ -2,8 +2,10 @@ import * as S from './shogi.js';
 import * as R from './review.js';
 import * as D from './data.js';
 import { BoardView, pieceEl } from './board.js';
-import { engineReady, analyze, dropUnwanted } from './engine.js';
+import { engineReady, analyze, candidates, dropUnwanted } from './engine.js';
 import * as W from './why.js';
+import * as P from './play.js';
+import { toUsi } from './memo.js';
 
 const $ = (id) => document.getElementById(id);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
@@ -11,7 +13,7 @@ const el = (tag, cls, text) => Object.assign(document.createElement(tag), { clas
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const app = {
-  mode: null,            // 'home' | 'chapters' | 'free' | 'review' | 'look' | 'why'
+  mode: null,            // 'home' | 'chapters' | 'setup' | 'free' | 'review' | 'look' | 'why' | 'play'（対局中） | 'over'（対局後）
   books: {},
   records: [],
   stats: new Map(),
@@ -131,18 +133,21 @@ async function loadAll() {
   const { records, note: n2 } = await D.loadRecords();
   countRecords(records);
   if (inMenu()) renderMenus(D.hasToken() ? (n1 || n2) : n2);
+  if (app.mode === 'setup') renderSetup();
 }
 
 function showScreen(name) {
-  for (const n of ['home', 'chapters', 'game']) $(`screen-${n}`).hidden = n !== name;
+  for (const n of ['home', 'chapters', 'setup', 'game']) $(`screen-${n}`).hidden = n !== name;
 }
 
 // ホームか章の画面へ。盤から戻ったときは、データも読み直す
 function goMenu(name) {
-  const reload = app.mode !== 'home' && app.mode !== 'chapters';
+  const reload = !['home', 'chapters', 'setup'].includes(app.mode);
   app.mode = name;
   app.session = null;
+  leaveGame();
   showScreen(name);
+  if (name === 'home') renderPlayEntry();
   if (!reload) return;
   renderMenus();
   loadAll();
@@ -191,6 +196,7 @@ function render() {
   } else {
     st.textContent = `${side}の番`;
   }
+  if (game && ['play', 'over'].includes(app.mode)) gameStatus(st);
   const k = $('kifu');
   k.replaceChildren();
   app.history.forEach((h, i) => {
@@ -240,7 +246,8 @@ function pushMove(move) {
 }
 
 function onSquare(i) {
-  if (app.busy || app.pendingPromote || ['home', 'chapters', 'why', 'look'].includes(app.mode)) return;
+  if (app.busy || app.pendingPromote || ['home', 'chapters', 'why', 'look', 'over'].includes(app.mode)) return;
+  if (app.mode === 'play' && app.pos.turn !== game.me) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const sel = app.selected;
   const p = app.pos.board[i];
@@ -258,7 +265,8 @@ function onSquare(i) {
 }
 
 function onHand(c, t) {
-  if (app.busy || app.pendingPromote || ['why', 'look'].includes(app.mode) || c !== app.pos.turn) return;
+  if (app.busy || app.pendingPromote || ['why', 'look', 'over'].includes(app.mode) || c !== app.pos.turn) return;
+  if (app.mode === 'play' && c !== game.me) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const same = app.selected?.kind === 'hand' && app.selected.piece === t;
   app.selected = same ? null : { kind: 'hand', piece: t };
@@ -285,9 +293,16 @@ function userMove(move) {
   if (app.mode === 'free') {
     pushMove(move);
     researchMoved();
+  } else if (app.mode === 'play') {
+    playMove(move);
   } else {
     reviewAnswer(move);
   }
+}
+
+// 盤の下のボタンの列を切り替える
+function showControls(name) {
+  for (const n of ['free', 'review', 'look', 'why', 'play', 'over']) $(`controls-${n}`).hidden = n !== name;
 }
 
 function setBack(name) {
@@ -307,10 +322,7 @@ function startBoard(mode, bottom, start = null) {
   app.hint = null;
   app.busy = false;
   view.setBottom(bottom);
-  $('controls-free').hidden = mode !== 'free';
-  $('controls-review').hidden = mode !== 'review';
-  $('controls-why').hidden = true;
-  $('controls-look').hidden = true;
+  showControls(mode);
   look = null;
   $('btn-again').hidden = true;
   $('btn-first').hidden = true;
@@ -332,12 +344,12 @@ function startFree() {
 
 // 見直している局面から始める
 function researchFromLook() {
-  const s = app.session;
+  const s = source();
   const at = { pos: app.pos, history: app.history, startLast: app.startLast };
   const keep = { look, back: app.back, title: $('game-title').textContent, again: $('btn-again').hidden, first: $('btn-first').hidden };
-  $('btn-back').textContent = '‹ 復習に戻る';
+  $('btn-back').textContent = game ? '‹ 対局に戻る' : '‹ 復習に戻る';
   $('game-title').textContent = `研究　${keep.title}`;
-  openResearch({ ...at, me: s.me, names: ['四間飛車', '居飛車'], keep });
+  openResearch({ ...at, me: s.me, names: s.names || ['四間飛車', '居飛車'], keep });
 }
 
 function openResearch({ pos, history, startLast, me, names, keep }) {
@@ -431,8 +443,7 @@ function closeResearch() {
   $('game-title').textContent = keep.title;
   $('btn-again').hidden = keep.again;
   $('btn-first').hidden = keep.first;
-  $('controls-free').hidden = true;
-  $('controls-look').hidden = false;
+  showControls('look');
   Object.assign(app, { mode: 'look', startLast: base.startLast, selected: null });
   look = keep.look;
   showLook();
@@ -590,9 +601,10 @@ function finishReview(s) {
 let look = null; // { n: 見ている手数, saved: 帰る先 }
 
 function openLook() {
-  if (app.mode !== 'review' || app.busy || !app.history.length) return;
+  if (!['review', 'over'].includes(app.mode) || app.busy || !app.history.length) return;
   const m = $('message');
   look = {
+    mode: app.mode,
     n: app.history.length - 1,
     saved: { pos: app.pos, history: app.history, legal: app.legal, good: app.good },
     message: { className: m.className, nodes: [...m.childNodes] },
@@ -600,8 +612,7 @@ function openLook() {
   app.mode = 'look';
   app.selected = null;
   app.good = null;
-  $('controls-review').hidden = true;
-  $('controls-look').hidden = false;
+  showControls('look');
   showLook();
 }
 
@@ -624,11 +635,10 @@ function showLook() {
 
 function closeLook() {
   if (!look) return;
-  const { saved, message } = look;
+  const { saved, message, mode } = look;
   look = null;
-  Object.assign(app, saved, { mode: 'review' });
-  $('controls-look').hidden = true;
-  $('controls-review').hidden = false;
+  Object.assign(app, saved, { mode });
+  showControls(mode);
   render();
   $('message').className = message.className;
   $('message').replaceChildren(...message.nodes);
@@ -641,10 +651,13 @@ $('btn-look-back').addEventListener('click', closeLook);
 
 // ================= なぜ？（間違えた手と本の手を比べる） =================
 
+// 比べる問題の持ち主：復習なら今の出題、対局のあとなら振り返り
+const source = () => app.session || game?.study || null;
+
 const why = { at: 0, replay: null, saved: null };
 
 function openWhy(i) {
-  const s = app.session;
+  const s = source();
   if (!s?.misses.length) return;
   why.at = i;
   $('why-sheet').hidden = false;
@@ -658,7 +671,7 @@ async function runWhy(s, miss) {
   miss.running = true;
   miss.error = null;
   miss.rows = [];
-  const show = () => { if (app.session === s && !$('why-sheet').hidden && s.misses[why.at] === miss) renderWhy(s); };
+  const show = () => { if (source() === s && !$('why-sheet').hidden && s.misses[why.at] === miss) renderWhy(s); };
   show();
   try {
     for (const m of [...miss.wrong, miss.book]) {
@@ -673,8 +686,8 @@ async function runWhy(s, miss) {
 
 // その問題の「本の狙い」（ある章だけ）
 function aimOf(s, miss) {
-  const q = miss.q ?? s.start.name?.replace(/^問/, '');
-  return q ? s.tree.aims?.[q] : null;
+  const q = miss.q ?? s.start?.name?.replace(/^問/, '');
+  return q ? s.tree?.aims?.[q] : null;
 }
 
 const missName = (m) => (m.q ? `問${m.q}` : `${m.no}手目`);
@@ -695,6 +708,7 @@ function renderWhy(s) {
   body.replaceChildren();
   const moves = [...miss.wrong, miss.book];
   const aim = aimOf(s, miss);
+  const best = s.best || '本の手';
   if (aim) {
     const box = el('div', 'why-aim');
     box.append(el('div', 'why-kind', `本の狙い${miss.q ? `（問${miss.q}）` : ''}`), el('p', '', aim));
@@ -706,7 +720,7 @@ function renderWhy(s) {
   }
   if (miss.result) {
     const book = miss.result[miss.result.length - 1];
-    const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine));
+    const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine, best));
     body.append(el('p', 'why-verdict', texts[texts.length - 1]));
   }
   moves.forEach((m, k) => {
@@ -714,17 +728,17 @@ function renderWhy(s) {
     const r = miss.rows?.[k];
     const card = el('div', 'why-card' + (isBook ? ' book' : ''));
     const head = el('div', 'why-head');
-    head.append(el('span', 'why-kind', isBook ? '本の手' : 'あなたの手'), el('b', '', S.moveToKifu(miss.pos, m, miss.prev)));
+    head.append(el('span', 'why-kind', isBook ? best : 'あなたの手'), el('b', '', S.moveToKifu(miss.pos, m, miss.prev)));
     if (r) head.append(el('span', 'why-score ' + (r.score >= 0 ? 'plus' : 'minus'), W.scoreText(r)));
     card.append(head);
     if (r) {
-      card.append(el('div', 'why-side', W.sideText(r)));
+      card.append(el('div', 'why-side', W.sideText(r, s.names)));
       const line = el('div', 'why-line');
       for (const x of r.steps.slice(1)) line.append(el('span', '', x.text.replace('　', '')), ' ');
       card.append(line);
       const b = el('button', 'why-see', '盤で見る');
       b.type = 'button';
-      b.addEventListener('click', () => openReplay(r, isBook ? '本の手' : 'あなたの手'));
+      b.addEventListener('click', () => openReplay(r, isBook ? best : 'あなたの手'));
       card.append(b);
     } else if (!miss.error) card.append(el('div', 'why-side', '調べています…'));
     body.append(card);
@@ -736,7 +750,7 @@ function renderWhy(s) {
     b.addEventListener('click', () => runWhy(s, miss));
     body.append(b);
   }
-  body.append(el('p', 'why-note', '点数は四間飛車から見た形勢です（＋なら四間飛車がよい）。短い時間で調べた目安です。正解は本で決めています。'));
+  body.append(el('p', 'why-note', s.note || '点数は四間飛車から見た形勢です（＋なら四間飛車がよい）。短い時間で調べた目安です。正解は本で決めています。'));
 }
 
 // 読み筋を盤で1手ずつ見る。終わったら元の問題の局面に戻す
@@ -746,15 +760,14 @@ function openReplay(r, label) {
   app.mode = 'why';
   app.selected = null;
   $('why-sheet').hidden = true;
-  $('controls-review').hidden = true;
-  $('controls-why').hidden = false;
+  showControls('why');
   showReplay();
 }
 
 function showReplay() {
   const { r, label, n } = why.replay;
   const base = r.steps[0];
-  const miss = app.session.misses[why.at];
+  const miss = source().misses[why.at];
   app.pos = n < r.steps.length ? r.steps[n].pos : r.end;
   if (n === 0) app.pos = base.pos;
   app.history = r.steps.slice(0, n);
@@ -772,28 +785,417 @@ function closeReplay() {
   if (!v) return;
   why.saved = why.replay = null;
   Object.assign(app, { mode: v.mode, pos: v.pos, history: v.history, legal: v.legal, startLast: v.startLast, selected: null });
-  $('controls-why').hidden = true;
-  $('controls-review').hidden = false;
+  showControls(v.mode);
   render();
   $('message').className = v.cls;
   $('message').replaceChildren(...v.msg);
   $('why-sheet').hidden = false;
 }
 
-$('btn-why').addEventListener('click', () => { if (!app.busy) openWhy(app.session.misses.length - 1); });
-$('btn-why-close').addEventListener('click', () => { $('why-sheet').hidden = true; });
-$('why-sheet').addEventListener('click', (e) => { if (e.target === $('why-sheet')) $('why-sheet').hidden = true; });
+$('btn-why').addEventListener('click', () => { if (!app.busy) openWhy(source().misses.length - 1); });
+// 閉じる。対局の振り返りから開いたときは、その一覧に戻る
+function closeWhy() {
+  $('why-sheet').hidden = true;
+  if (app.mode === 'over') openResult();
+}
+$('btn-why-close').addEventListener('click', closeWhy);
+$('why-sheet').addEventListener('click', (e) => { if (e.target === $('why-sheet')) closeWhy(); });
 $('btn-why-prev').addEventListener('click', () => { why.replay.n--; showReplay(); });
 $('btn-why-next').addEventListener('click', () => { why.replay.n++; showReplay(); });
 $('btn-why-back').addEventListener('click', closeReplay);
 
+// ================= 対局 =================
+
+// 対局1つ分。{ level, me, opening: 'book'|'free', pick: 選んだ章（null＝どれか）, key: 相手が使う章,
+//   undos, startedAt, end: { winner, reason } | null, review: 振り返りの結果, study: 「なぜ？」に渡す問題 }
+let game = null;
+let indexes = { books: null, map: new Map() };
+
+const bookIndexOf = (key) => {
+  if (indexes.books !== app.books) indexes = { books: app.books, map: new Map() };
+  if (!indexes.map.has(key)) indexes.map.set(key, P.bookIndex(app.books[key]));
+  return indexes.map.get(key);
+};
+const usis = () => app.history.map((h) => toUsi(h.move));
+
+function leaveGame() {
+  game = null;
+  dropUnwanted();
+}
+
+function renderPlayEntry() {
+  const g = D.lsGet(D.LS.game);
+  $('play-sub').textContent = g ? `指しかけの続きから（${g.moves.length}手目まで）` : 'エンジンと指して、あとで振り返る';
+}
+
+// ---- 設定 ----
+
+const setup = { level: 3, me: S.SENTE, opening: 'book', pick: null, ...D.lsGet(D.LS.gameSetup, {}) };
+
+function openSetup() {
+  leaveGame();
+  app.session = null;
+  app.mode = 'setup';
+  showScreen('setup');
+  renderSetup();
+}
+
+function renderSetup() {
+  const chs = P.openingChapters(app.books);
+  const canBook = setup.me === S.SENTE && chs.length > 0;
+  const book = canBook && setup.opening === 'book';
+  if (!chs.some((c) => c.key === setup.pick)) setup.pick = null;
+  const button = (on, kids, set, disabled = false) => {
+    const b = Object.assign(el('button', on ? 'on' : ''), { type: 'button', disabled });
+    b.append(...kids);
+    b.setAttribute('aria-pressed', on);
+    b.addEventListener('click', () => { Object.assign(setup, set); D.lsSet(D.LS.gameSetup, setup); renderSetup(); });
+    return b;
+  };
+  $('set-level').replaceChildren(...P.LEVELS.map((l) => button(setup.level === l.id, [el('b', '', l.id), el('span', '', l.name)], { level: l.id })));
+  $('set-side').replaceChildren(
+    button(setup.me === S.SENTE, ['▲ 先手'], { me: S.SENTE }),
+    button(setup.me === S.GOTE, ['△ 後手'], { me: S.GOTE }),
+  );
+  $('set-opening').replaceChildren(
+    button(book, ['本の形'], { opening: 'book' }, !canBook),
+    button(!book, ['おまかせ'], { opening: 'free' }),
+  );
+  const list = $('set-chapters');
+  const top = list.scrollTop;
+  const rows = book ? [{ key: null, title: 'どれかで来る' }, ...chs] : [];
+  list.replaceChildren(...rows.map((c) => {
+    const li = el('li');
+    li.append(button(setup.pick === c.key, [c.title, el('small', '', c.key ? `${c.volume}巻 第${c.chapter}章` : '')], { pick: c.key }));
+    return li;
+  }));
+  list.scrollTop = top;
+  const ready = engineReady();
+  $('btn-start').disabled = !ready;
+  $('btn-last-game').hidden = !D.lsGet(D.LS.lastGame);
+  $('set-note').textContent = !ready ? 'いまはエンジンを使えません。アプリを開き直すと使えることがあります。'
+    : setup.me === S.GOTE ? '本の形は、あなたが先手（四間飛車）のときだけ選べます。'
+      : !chs.length ? '本の章を読み込むと、本の形も選べます。' : '';
+}
+
+// ---- 始める・続ける ----
+
+function newGame() {
+  const chs = P.openingChapters(app.books);
+  const book = setup.me === S.SENTE && setup.opening === 'book' && chs.length > 0;
+  const key = !book ? null : setup.pick || chs[Math.floor(Math.random() * chs.length)].key;
+  openGame({ level: setup.level, me: setup.me, opening: book ? 'book' : 'free', pick: book ? setup.pick : null, key, undos: 0, startedAt: new Date().toISOString(), moves: [] });
+}
+
+function resumeGame() {
+  const g = D.lsGet(D.LS.game);
+  if (!g) return false;
+  if (openGame(g)) return true;
+  D.lsSet(D.LS.game, null);
+  return false;
+}
+
+// 指しかけ・新しい対局・終わった対局のどれも、ここから開く
+function openGame({ moves, ...g }) {
+  const at = P.replay(moves);
+  if (!at) return false;
+  setBack('home');
+  app.session = null;
+  game = { ...g, end: g.end || null, review: g.review || null, study: null };
+  startBoard('play', game.me);
+  Object.assign(app, { pos: at.pos, history: at.history, legal: S.legalMoves(at.pos) });
+  shown = app.history.length;
+  gameTitle();
+  setMessage('');
+  render();
+  if (game.end) showOver(game);
+  else { saveGame(); gameStep(game); }
+  return true;
+}
+
+// 指しているあいだは、「どれかで来る」の中身を明かさない
+function gameTitle() {
+  const g = game;
+  const title = app.books[g.key]?.title;
+  const how = g.opening !== 'book' ? '' : title && (g.pick || g.end) ? `本の形：${title}` : '本の形';
+  $('game-title').textContent = ['対局', `強さ${g.level}`, how].filter(Boolean).join('　');
+}
+
+function gameData() {
+  const { study: _s, history, last: _l, reviewing: _r, progress: _p, error: _e, ...g } = game;
+  return { ...g, moves: (history || app.history).map((h) => toUsi(h.move)) };
+}
+const saveGame = () => D.lsSet(D.LS.game, gameData());
+
+function gameStatus(st) {
+  const g = game;
+  if (g.end) {
+    st.classList.remove('check');
+    st.textContent = resultText(g);
+  } else st.textContent = (app.pos.turn === g.me ? 'あなたの番' : '相手の番') + (S.inCheck(app.pos) ? '（王手）' : '');
+}
+
+const resultText = (g) => (g.end.winner === null ? '引き分け' : g.end.winner === g.me ? 'あなたの勝ち' : 'あなたの負け');
+
+// ---- 指す ----
+
+async function playMove(move) {
+  pushMove(move);
+  render();
+  saveGame();
+  return gameStep(game);
+}
+
+async function gameStep(g) {
+  const end = P.gameEnd(app.history, app.pos);
+  if (end) return finishGame(end);
+  $('btn-takeback').disabled = app.pos.turn !== g.me || !app.history.some((h) => h.pos.turn === g.me);
+  $('btn-resign').disabled = false;
+  if (app.pos.turn === g.me) {
+    app.busy = false;
+    const last = app.history.at(-1);
+    return setMessage(last ? [el('span', 'prev', last.text), 'あなたの番です'] : 'あなたの番です', 'ask');
+  }
+  app.busy = true;
+  setMessage('相手が考えています…', 'muted');
+  const n = app.history.length;
+  const wanted = () => game === g && !g.end && app.mode === 'play' && app.history.length === n;
+  const since = Date.now();
+  let usi;
+  try { usi = await thinkMove(g, wanted); }
+  catch (e) {
+    if (!wanted()) return;
+    const b = Object.assign(el('button', '', 'もう一度'), { type: 'button' });
+    b.addEventListener('click', () => gameStep(g));
+    return setMessage([e.message, b], 'wrong');
+  }
+  if (!wanted()) return;
+  await wait(Math.max(0, 700 - (Date.now() - since))); // すぐ指し返されると、どこを指したか見落とす
+  if (!wanted()) return;
+  const move = usi && app.legal.find((m) => toUsi(m) === usi);
+  if (!move) return finishGame({ winner: g.me, reason: '投了' });
+  pushMove(move);
+  render();
+  saveGame();
+  return gameStep(g);
+}
+
+const cpOf = (c) => (c.mate ? (c.mate.win ? 30000 : -30000) : c.cp);
+
+async function thinkMove(g, wanted) {
+  const moves = usis();
+  if (g.opening === 'book' && app.books[g.key]) {
+    const others = P.openingChapters(app.books).filter((c) => c.key !== g.key).map((c) => bookIndexOf(c.key));
+    const list = P.openingMoves(bookIndexOf(g.key), others, app.pos, app.history).slice(0, 4);
+    if (list.length) {
+      // 本の変化には、相手が悪くなる手や、手順が違うと成り立たない手もあるので、点数で確かめてから指す
+      const quick = { nodes: 50000, lines: 1 };
+      const [now] = await candidates(moves, quick, wanted) || [];
+      if (!now) return null;
+      for (const m of list) {
+        const [next] = await candidates([...moves, m.usi], quick, wanted) || [];
+        if (!wanted()) return null;
+        if (next && cpOf(now) + cpOf(next) <= (m.kind === 'book' ? 400 : 120)) return m.usi;
+      }
+    }
+  }
+  const level = P.levelOf(g.level);
+  const list = await candidates(moves, level, wanted);
+  return list && P.chooseMove(list, level)?.usi;
+}
+
+// 待った：自分が最後に指す前の局面まで戻す
+function takeBack() {
+  const g = game;
+  if (app.mode !== 'play' || app.busy || app.pos.turn !== g.me) return;
+  let i = app.history.length - 1;
+  while (i >= 0 && app.history[i].pos.turn !== g.me) i--;
+  if (i < 0) return;
+  app.pos = app.history[i].pos;
+  app.history = app.history.slice(0, i);
+  Object.assign(app, { legal: S.legalMoves(app.pos), selected: null });
+  g.undos++;
+  render();
+  saveGame();
+  gameStep(g);
+}
+
+function finishGame(end) {
+  const g = game;
+  g.end = end;
+  dropUnwanted();
+  app.busy = false;
+  app.selected = null;
+  D.lsSet(D.LS.game, null);
+  saveLast();
+  D.saveGame({
+    version: 1, at: new Date().toISOString(), startedAt: g.startedAt, level: g.level, me: g.me === S.SENTE ? 'sente' : 'gote',
+    opening: g.key, result: end.winner === null ? 'draw' : end.winner === g.me ? 'win' : 'lose', reason: end.reason, undos: g.undos, moves: usis(),
+  });
+  D.sendPending();
+  gameTitle();
+  showOver(g);
+}
+
+const saveLast = () => D.lsSet(D.LS.lastGame, gameData());
+
+function showOver(g) {
+  g.history = app.history; // 見直しや研究で盤を動かしても、対局の手順はここに残る
+  g.last = app.pos;
+  app.mode = 'over';
+  showControls('over');
+  render();
+  setMessage(`まで${app.history.length}手（${g.end.reason}）　${resultText(g)}`, g.end.winner === g.me ? 'good' : 'muted');
+  $('btn-over-look').disabled = !app.history.length;
+  buildStudy(g);
+  resultButton(g);
+  if (!g.review) reviewGame(g);
+}
+
+// ---- 振り返り ----
+
+const SCAN_MS = 250;  // 1局面ずつざっと調べる時間
+const CHECK_MS = 1200; // 大きく動いた所を調べ直す時間
+
+function resultButton(g) {
+  $('btn-result').textContent = g.review || !g.progress ? '振り返り' : `${g.progress}%`;
+  if (!$('result-sheet').hidden) renderResult(g);
+}
+
+// 全部の局面をざっと調べ、大きく動いた手だけ長めに調べ直してから、3つまで選ぶ
+async function reviewGame(g) {
+  if (!engineReady() || g.reviewing) return;
+  g.reviewing = true;
+  g.error = null;
+  const { history } = g;
+  const all = [...history.map((h) => h.pos), g.last];
+  const wanted = () => game === g;
+  const best = new Map();
+  const score = async (i, ms) => {
+    const p = all[i];
+    const sign = p.turn === g.me ? 1 : -1;
+    if (!S.legalMoves(p).length) return -30000 * sign;
+    const r = await analyze(S.toSfen(p), ms, wanted);
+    if (!r) return null;
+    best.set(i, r.pv[0]);
+    return sign * cpOf(r);
+  };
+  try {
+    const scores = [];
+    for (let i = 0; i < all.length; i++) {
+      scores.push(await score(i, SCAN_MS));
+      if (!wanted()) return;
+      g.progress = Math.max(1, Math.floor(((i + 1) / all.length) * 90));
+      resultButton(g);
+    }
+    for (const d of P.bigDrops(history, scores, g.me, 6)) {
+      for (const i of [d.i, d.i + 1]) scores[i] = await score(i, CHECK_MS);
+      if (!wanted()) return;
+      g.progress = Math.min(99, g.progress + 2);
+      resultButton(g);
+    }
+    const drops = P.bigDrops(history, scores, g.me, 99).filter((d) => best.get(d.i) !== toUsi(history[d.i].move));
+    const picks = drops.sort((a, b) => b.drop - a.drop).slice(0, 3).sort((a, b) => a.i - b.i)
+      .map((d) => ({ i: d.i, before: d.before, after: d.after, drop: d.drop, best: best.get(d.i) }));
+    g.review = { picks };
+    buildStudy(g);
+    saveLast();
+  } catch (e) { if (wanted()) g.error = e.message; }
+  finally {
+    g.reviewing = false;
+    g.progress = 0;
+    if (wanted()) resultButton(g);
+  }
+}
+
+// 選んだ手を、「なぜ？」の画面がそのまま使える形にする
+function buildStudy(g) {
+  const { history } = g;
+  g.study = {
+    me: g.me, names: ['あなた', '相手'], best: '最善の手',
+    note: '点数はあなたから見た形勢です（＋ならあなたがよい）。短い時間で調べた目安です。',
+    misses: (g.review?.picks || []).map((p) => {
+      const h = history[p.i];
+      return { no: p.i + 1, pos: h.pos, prev: history[p.i - 1]?.move ?? null, wrong: [h.move], book: R.moveFromUsi(h.pos, p.best), mine: true };
+    }).filter((m) => m.book),
+  };
+}
+
+function openResult() {
+  $('result-sheet').hidden = false;
+  renderResult(game);
+}
+
+const point = (n) => W.scoreText({ score: n, mate: Math.abs(n) >= 30000 });
+
+function renderResult(g) {
+  const { history } = g;
+  const body = $('result-body');
+  const picks = g.review?.picks || [];
+  const nodes = [el('p', 'result-title', `${resultText(g)}（${history.length}手・${g.end.reason}）`)];
+  if (!engineReady()) nodes.push(el('p', 'result-lead', 'いまはエンジンを使えないので、手の振り返りは出せません。'));
+  else if (g.error) {
+    const b = Object.assign(el('button', 'why-see', 'もう一度調べる'), { type: 'button' });
+    b.addEventListener('click', () => { reviewGame(g); renderResult(g); });
+    nodes.push(el('p', 'why-error', g.error), b);
+  } else if (!g.review) nodes.push(el('p', 'result-lead', `1手ずつ調べています… ${g.progress || 0}%`));
+  else if (!picks.length) nodes.push(el('p', 'result-lead', '形勢を大きく損ねた手は、ありませんでした。'));
+  else {
+    const worst = picks.reduce((a, p) => (p.drop > a.drop ? p : a));
+    nodes.push(el('p', 'result-lead', `いちばん響いたのは、${worst.i + 1}手目の ${history[worst.i].text.replace('　', '')} です。`));
+    picks.forEach((p, k) => {
+      const b = Object.assign(el('button', 'pick'), { type: 'button' });
+      b.append(el('span', 'no', `${p.i + 1}手目`), el('b', '', history[p.i].text.replace('　', '')),
+        el('span', 'from-to', `${point(p.before)} → ${point(p.after)}`), el('span', 'ask', 'なぜ？'));
+      b.addEventListener('click', () => { $('result-sheet').hidden = true; openWhy(k); });
+      nodes.push(b);
+    });
+  }
+  const bk = bookNote(g, history);
+  if (bk) {
+    const box = el('div', 'why-aim');
+    box.append(el('div', 'why-kind', '本とのちがい'), el('p', '', bk));
+    nodes.push(box);
+  }
+  nodes.push(el('p', 'why-note', `強さ${g.level}（${P.levelOf(g.level).name}）　待った ${g.undos}回${picks.length ? '　点数はあなたから見たもの' : ''}`));
+  body.replaceChildren(...nodes);
+}
+
+// 本の形で指したとき、あなたが最初に本から外れた所
+function bookNote(g, history) {
+  if (g.opening !== 'book' || !app.books[g.key]) return null;
+  const keys = [g.key, ...P.openingChapters(app.books).map((c) => c.key).filter((k) => k !== g.key)];
+  const left = P.leftBook(keys.map(bookIndexOf), history, g.me);
+  const title = `「${app.books[g.key].title}」の形。`;
+  if (!left) return `${title}本に載っている局面では、すべて本の手を指せました。`;
+  const h = history[left.at];
+  const prev = history[left.at - 1]?.move ?? null;
+  const names = left.book.slice(0, 3).map((u) => S.moveToKifu(h.pos, R.moveFromUsi(h.pos, u), prev).replace('　', ''));
+  return `${title}${left.no}手目の ${h.text.replace('　', '')} で本から外れました${left.bad ? '（本の失敗例の手）' : ''}。本の手は ${names.join('、')}。`;
+}
+
+$('btn-start').addEventListener('click', newGame);
+$('btn-last-game').addEventListener('click', () => { const g = D.lsGet(D.LS.lastGame); if (g) openGame(g); });
+$('btn-takeback').addEventListener('click', takeBack);
+$('btn-resign').addEventListener('click', () => {
+  if (app.mode !== 'play' || !confirm('投了しますか？')) return;
+  finishGame({ winner: 1 - game.me, reason: '投了' });
+});
+$('btn-over-look').addEventListener('click', openLook);
+$('btn-rematch').addEventListener('click', openSetup);
+$('btn-result').addEventListener('click', openResult);
+$('btn-result-close').addEventListener('click', () => { $('result-sheet').hidden = true; });
+$('result-sheet').addEventListener('click', (e) => { if (e.target === $('result-sheet')) $('result-sheet').hidden = true; });
+
 // ================= ボタン =================
 
+$('btn-play').addEventListener('click', () => { if (!resumeGame()) openSetup(); });
+$('btn-setup-back').addEventListener('click', () => goMenu('home'));
 $('btn-free').addEventListener('click', startFree);
 $('btn-back').addEventListener('click', () => {
   if (app.mode === 'why') { closeReplay(); return; }
   if (app.mode === 'free') { closeResearch(); return; }
-  if (['review', 'look'].includes(app.mode) && !app.session?.done && (look || app.history.length) && !confirm('途中でやめますか？（この回は記録しません）')) return;
+  if (app.session && ['review', 'look'].includes(app.mode) && !app.session.done && (look || app.history.length) && !confirm('途中でやめますか？（この回は記録しません）')) return;
   goMenu(app.back);
 });
 $('btn-review').addEventListener('click', () => goMenu('chapters'));

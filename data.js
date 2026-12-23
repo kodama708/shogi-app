@@ -1,11 +1,14 @@
 // 非公開リポジトリ shogi-data の読み書き（ポーカーと同じ形：鍵は iPhone の中に保存）
 const API = 'https://api.github.com/repos/kodama708/shogi-data/contents/';
-const LS = {
+export const LS = {
   token: 'shogiDataToken',
   books: 'shogiBooks',
   recCache: 'shogiRecordCache',
   pending: 'shogiPending',
   settings: 'shogiSettings',
+  game: 'shogiGame',          // 指しかけの対局
+  lastGame: 'shogiLastGame',  // 最後に終わった対局（振り返り用）
+  gameSetup: 'shogiGameSetup',
 };
 
 export function lsGet(k, def = null) {
@@ -68,7 +71,7 @@ export async function loadSettings() {
 
 // この iPhone にある分（通信しない）
 export const cachedBooks = () => lsGet(LS.books, {});
-export const cachedRecords = () => [...Object.values(lsGet(LS.recCache, {})), ...lsGet(LS.pending, []).map((p) => p.rec)];
+export const cachedRecords = () => [...Object.values(lsGet(LS.recCache, {})), ...pendingRecords()];
 
 // 解いた記録：送った分（records/）＋まだ送っていない分
 export async function loadRecords() {
@@ -84,9 +87,11 @@ export async function loadRecords() {
       lsSet(LS.recCache, cache);
     } catch (e) { note = `記録を読めなかったので、この iPhone にある分で数えています（${e.message}）`; }
   }
-  const pending = lsGet(LS.pending, []).map((p) => p.rec);
-  return { records: [...Object.values(cache), ...pending], note };
+  return { records: [...Object.values(cache), ...pendingRecords()], note };
 }
+
+// まだ送っていない分のうち、本の復習の記録（対局の結果は dir が 'games'）
+const pendingRecords = () => lsGet(LS.pending, []).filter((p) => !p.dir).map((p) => p.rec);
 
 function recName(rec) {
   const t = rec.at.replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -95,6 +100,11 @@ function recName(rec) {
 
 export function saveRecord(rec) {
   lsSet(LS.pending, [...lsGet(LS.pending, []), { name: recName(rec), rec }]);
+}
+
+// 対局の結果。復習の記録とは別に games/ へ送る
+export function saveGame(rec) {
+  lsSet(LS.pending, [...lsGet(LS.pending, []), { name: recName(rec), rec, dir: 'games' }]);
 }
 
 export const pendingCount = () => lsGet(LS.pending, []).length;
@@ -109,13 +119,15 @@ export async function sendPending() {
   try {
     for (const p of lsGet(LS.pending, [])) {
       const text = JSON.stringify(p.rec, null, 2) + '\n';
-      await gh(`records/${p.name}`, {
+      await gh(`${p.dir || 'records'}/${p.name}`, {
         method: 'PUT',
-        body: { message: `記録 ${p.rec.chapter} ${p.rec.at}`, content: toB64(text) },
+        body: { message: `${p.dir ? '対局' : `記録 ${p.rec.chapter}`} ${p.rec.at}`, content: toB64(text) },
       });
-      const cache = lsGet(LS.recCache, {});
-      cache[p.name] = p.rec;
-      lsSet(LS.recCache, cache);
+      if (!p.dir) {
+        const cache = lsGet(LS.recCache, {});
+        cache[p.name] = p.rec;
+        lsSet(LS.recCache, cache);
+      }
       lsSet(LS.pending, lsGet(LS.pending, []).filter((q) => q.name !== p.name));
       sent++;
     }
