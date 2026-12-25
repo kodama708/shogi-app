@@ -67,7 +67,7 @@ function renderMenus(note) {
   if (!D.hasToken()) notes.push('鍵がまだ入っていないので、本の章は読めません');
   else if (chs.length === 0) notes.push('本の章はまだありません');
   if (note) notes.push(note);
-  if (pend) notes.push(`まだ送っていない記録が ${pend} 件あります`);
+  if (pend) notes.push(`まだ送っていない記録が ${pend} 件あります${D.sendError() ? `（${D.sendError()}）` : ''}`);
   setNote(notes.join('\n'));
 }
 
@@ -1233,6 +1233,9 @@ keySheet.addEventListener('click', (e) => { if (e.target === keySheet) keySheet.
 $('btn-key-save').addEventListener('click', async () => {
   const v = $('key-input').value.trim();
   if (!v) return;
+  $('key-status').textContent = '鍵を確かめています…';
+  const bad = await D.checkToken(v);
+  if (bad) { $('key-status').textContent = `${bad}。この鍵は保存していません`; return; }
   D.setToken(v);
   $('key-input').value = '';
   $('key-status').textContent = '読み込み中…';
