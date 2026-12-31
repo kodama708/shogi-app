@@ -1,11 +1,12 @@
 import * as S from './shogi.js';
 import * as R from './review.js';
 import * as D from './data.js';
-import { BoardView, pieceEl } from './board.js?v=4';
+import { BoardView, pieceEl } from './board.js?v=5';
 import { engineReady, analyze, candidates, dropUnwanted } from './engine.js';
 import * as W from './why.js?v=2';
 import * as P from './play.js?v=4';
 import { lineOf, explain } from './explain.js';
+import { drawHomeBoard, SCENE } from './home.js';
 import { toUsi } from './memo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -88,9 +89,9 @@ function renderHome(chs, go) {
   if (go) {
     const c = chs.find((x) => x.key === go.key);
     cont.replaceChildren(
-      el('span', 'entry-kind', go.first ? 'はじめる' : '続きから'),
+      el('span', 'entry-kind', `${go.first ? '本をはじめる' : '本の続き'}　${c.label}`),
       el('span', 'entry-name', c.title || c.label),
-      el('span', 'entry-sub', `${c.label}　覚えた ${c.sum.learned}／${c.sum.total}`),
+      el('span', 'entry-sub', `覚えた ${c.sum.learned}／${c.sum.total}`),
     );
     cont.onclick = () => startReview(c.key, null, 'home');
   }
@@ -844,7 +845,12 @@ function leaveGame() {
 
 function renderPlayEntry() {
   const g = D.lsGet(D.LS.game);
-  $('play-sub').textContent = g ? `指しかけの続きから（${g.moves.length}手目まで）` : 'エンジンと指して、あとで振り返る';
+  const last = D.lsGet(D.LS.lastGame);
+  const how = last?.end && (last.end.winner === null ? 'と引き分け' : last.end.winner === last.me ? 'に勝ち' : 'に負け');
+  $('play-sub').textContent = g ? `指しかけの続き\n${g.moves.length}手目まで` : how ? `前回は強さ${last.level}${how}\n${last.moves.length}手` : 'エンジンと指す';
+  // 指しかけがあれば、その局面を並べておく
+  const at = g && P.replay(g.moves);
+  drawHomeBoard($('home-pieces'), at ? at.pos : S.initialPosition(), at ? g.me : S.SENTE);
 }
 
 // ---- 設定 ----
@@ -1403,7 +1409,14 @@ $('btn-report-again').addEventListener('click', openSetup);
 
 // ================= ボタン =================
 
-$('btn-play').addEventListener('click', () => { if (!resumeGame()) openSetup(); });
+const goPlay = () => { if (!resumeGame()) openSetup(); };
+$('btn-play').addEventListener('click', goPlay);
+$('home-scene').addEventListener('click', goPlay);
+// ホームの盤は、空いている広さに合わせて大きさを変える
+new ResizeObserver(([e]) => {
+  const { width, height } = e.contentRect;
+  if (width) e.target.style.setProperty('--s', Math.min(width / SCENE.w, height / SCENE.h).toFixed(4));
+}).observe($('home-scene'));
 $('btn-setup-back').addEventListener('click', () => goMenu('home'));
 $('btn-free').addEventListener('click', startFree);
 $('btn-back').addEventListener('click', () => {

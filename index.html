@@ -9,36 +9,50 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="将棋">
 <meta name="theme-color" content="#10182b">
+<link rel="preload" as="image" href="art/home_pieces.webp">
 <link rel="preload" as="image" href="art/pieces.webp">
 <link rel="preload" as="image" href="art/board.jpg">
 <link rel="preload" as="image" href="art/room.jpg">
 <title>将棋（仮）</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
-<!-- ホーム（入口だけ） -->
+<!-- ホーム（入口） -->
 <main class="app" id="screen-home">
-  <header class="top">
-    <h1>将棋<span class="kari">（仮）</span></h1>
+  <header class="home-top">
+    <h1>将棋</h1>
     <button id="btn-key" type="button" class="key-btn">鍵</button>
   </header>
   <div class="data-note"></div>
+  <!-- 畳の上の盤。押すと対局へ（下の「対局」と同じ） -->
+  <div class="scene-box" id="home-scene" aria-hidden="true">
+    <div class="scene">
+      <div class="scene-board">
+        <div class="scene-shadow"></div>
+        <div class="scene-front"></div>
+        <div class="scene-face"><svg viewBox="0 0 324 356.4"><path d="M36 0V356.4M72 0V356.4M108 0V356.4M144 0V356.4M180 0V356.4M216 0V356.4M252 0V356.4M288 0V356.4M0 39.6H324M0 79.2H324M0 118.8H324M0 158.4H324M0 198.0H324M0 237.6H324M0 277.2H324M0 316.8H324"></path></svg></div>
+      </div>
+      <div id="home-pieces" class="scene-pieces"></div>
+    </div>
+  </div>
   <nav class="entries">
-    <button id="btn-continue" type="button" class="entry continue" hidden></button>
-    <button id="btn-review" type="button" class="entry">
-      <span class="entry-name">本の復習</span>
-      <span class="entry-sub" id="review-sub"></span>
-      <span class="ch-bar" id="review-bar"></span>
-    </button>
-    <button id="btn-play" type="button" class="entry">
+    <button id="btn-play" type="button" class="entry main">
       <span class="entry-name">対局</span>
       <span class="entry-sub" id="play-sub"></span>
     </button>
-    <button id="btn-free" type="button" class="entry">
-      <span class="entry-name">研究</span>
-      <span class="entry-sub">駒を動かして、エンジンと調べる</span>
-    </button>
+    <button id="btn-continue" type="button" class="entry" hidden></button>
+    <div class="entry-row">
+      <button id="btn-review" type="button" class="entry">
+        <span class="entry-name">本の復習</span>
+        <span class="entry-sub" id="review-sub"></span>
+        <span class="ch-bar" id="review-bar"></span>
+      </button>
+      <button id="btn-free" type="button" class="entry">
+        <span class="entry-name">研究</span>
+        <span class="entry-sub">エンジンと調べる</span>
+      </button>
+    </div>
   </nav>
 </main>
 
@@ -195,6 +209,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 import * as S from './shogi.js';
 
 // 駒の絵（art/pieces.webp）の並び順。上の段が手前の人の駒、下の段が向かいの人の駒
-const ART = ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P', '+R', '+B', '+S', '+N', '+L', '+P'];
+export const ART = ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P', '+R', '+B', '+S', '+N', '+L', '+P'];
 
 const SVG = 'http://www.w3.org/2000/svg';
 
