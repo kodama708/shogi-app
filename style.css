@@ -572,7 +572,9 @@ body.short #screen-game { --top-space: 42px; --bottom: 4px; }
 }
 body.short #screen-home { --bottom: 4px; }
 .home-top { flex: none; position: relative; height: var(--sky); }
-.home-top h1 { position: absolute; left: 8px; bottom: 56px; margin: 0; font-size: 54px; line-height: 60px; font-weight: 800; letter-spacing: 0.06em; color: #ffeec2; text-shadow: 0 2px 3px #05070f, 0 0 18px rgba(8, 10, 20, 0.95), 0 0 30px rgba(8, 10, 20, 0.8); }
+.home-top h1 { position: absolute; left: 10px; bottom: 38px; margin: 0; font-size: 41px; line-height: 43px; font-weight: 800; letter-spacing: 0.08em; color: #ffeec2; text-shadow: 0 2px 3px #05070f, 0 0 18px rgba(8, 10, 20, 0.95), 0 0 30px rgba(8, 10, 20, 0.8); }
+.home-top h1 span { display: block; }
+.home-top h1 span + span { margin-left: 0.62em; } /* 2行目を少し右へずらす */
 .key-btn { position: absolute; right: 0; bottom: 42px; width: 44px; height: 44px; padding: 0; font: 700 16px/44px var(--mj); color: var(--gold2); background: none; border: 0; text-shadow: 0 1px 5px #000; }
 #screen-home .data-note { margin-bottom: 4px; }
 
@@ -608,7 +610,7 @@ body.short #screen-home { --bottom: 4px; }
   .entries, .entry-row { gap: 8px; }
   .entry { height: 66px; }
   .entry.main { height: 60px; }
-  .home-top h1 { font-size: 46px; bottom: 44px; }
+  .home-top h1 { font-size: 35px; line-height: 37px; bottom: 34px; }
 }
 @media (max-width: 350px) { .entry { padding: 0 12px; } .entry-sub { gap: 8px; font-size: 12px; } }
 
