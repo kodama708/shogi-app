@@ -169,6 +169,19 @@ export function bigDrops(history, scores, me, max = 3) {
   return out.sort((a, b) => b.drop - a.drop).slice(0, max).sort((a, b) => a.i - b.i);
 }
 
+// ざっと調べた点数から、長く調べ直す手を広めに拾う（ざっとの点数は揺れるので、ぎりぎりの所で落とさない）
+// 相手が指したあとの点数が、自分が指した直後より低ければ、直後の点数のほうが甘かったとみる（相手の手で相手が損することはあっても、得はしないため）
+export function suspects(history, scores, me, max = 6) {
+  const out = [];
+  history.forEach((h, i) => {
+    if (h.pos.turn !== me || scores[i] == null || scores[i + 1] == null) return;
+    const after = Math.min(scores[i + 1], scores[i + 2] ?? Infinity);
+    const drop = winRate(scores[i]) - winRate(after);
+    if (drop >= BIG_DROP / 2) out.push({ i, drop });
+  });
+  return out.sort((a, b) => b.drop - a.drop).slice(0, max).map((x) => x.i).sort((a, b) => a - b);
+}
+
 // ================= 保存 =================
 
 // 手（usi の並び）から、画面で使う履歴を作り直す。指せない手があれば null

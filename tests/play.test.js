@@ -83,5 +83,10 @@ check('相手が外れたのは数えない', left(['7g7f', '1c1d', '2g2f']), nu
 check('保存した手順を戻す', at(['7g7f', '3c3d']).history.map((x) => x.text), ['▲７六歩', '△３四歩']);
 check('壊れた手順', at(['7g7f', '7g7f']), null);
 
+// 振り返りで、長く調べ直す手
+{ const hist = [0, 1, 0, 1, 0, 1].map((turn) => ({ pos: { turn } }));
+  check('直後の点数が揺れても、次の点数で拾う', P.suspects(hist, [50, 40, 60, 74, 74, -150, -380], S.SENTE), [4]);
+  check('ほとんど動いていなければ拾わない', P.suspects(hist, [50, 40, 60, 30, 45, 20, 50], S.SENTE), []);
+  check('大きい順に選んで、手順の順に返す', P.suspects(hist, [0, -900, -900, -1200, -1200, -3000, -3000], S.SENTE, 2), [0, 4]); }
 console.log(`${ok} 件 OK / ${ng} 件 NG`);
 process.exit(ng ? 1 : 0);

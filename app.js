@@ -4,7 +4,7 @@ import * as D from './data.js';
 import { BoardView, pieceEl } from './board.js?v=4';
 import { engineReady, analyze, candidates, dropUnwanted } from './engine.js';
 import * as W from './why.js?v=2';
-import * as P from './play.js?v=3';
+import * as P from './play.js?v=4';
 import { lineOf, explain } from './explain.js';
 import { toUsi } from './memo.js';
 
@@ -1110,17 +1110,18 @@ async function reviewGame(g) {
       g.progress = Math.max(1, Math.floor(((i + 1) / all.length) * 90));
       reviewMoved(g);
     }
-    for (const d of P.bigDrops(history, scores, g.me, 6)) {
-      for (const i of [d.i, d.i + 1]) {
+    const checked = P.suspects(history, scores, g.me);
+    for (const at of checked) {
+      for (const i of [at, at + 1]) {
         const v = await score(i, CHECK_MS);
         if (!wanted()) return;
         scores[i] = v;
       }
-      g.progress = Math.min(99, g.progress + 2);
+      g.progress = Math.min(99, g.progress + Math.ceil(9 / checked.length));
       reviewMoved(g);
     }
     // mine・good：指した手とよい手の、そのあとの読み筋（最初の手を含む）
-    const drops = P.bigDrops(history, scores, g.me, 99).filter((d) => pv.get(d.i)?.[0] !== toUsi(history[d.i].move));
+    const drops = P.bigDrops(history, scores, g.me, 99).filter((d) => checked.includes(d.i) && pv.get(d.i)?.[0] !== toUsi(history[d.i].move));
     const picks = drops.sort((a, b) => b.drop - a.drop).slice(0, 3).sort((a, b) => a.i - b.i)
       .map(({ i, before, after, drop }) => ({ i, before, after, drop, mine: [toUsi(history[i].move), ...(pv.get(i + 1) || [])].slice(0, 16), good: pv.get(i).slice(0, 16) }));
     g.review = { scores, picks };
