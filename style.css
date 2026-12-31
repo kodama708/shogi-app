@@ -91,7 +91,6 @@ body { position: fixed; inset: 0; }
   padding: 0 4px;
   line-height: 15px;
 }
-.hand .chip.selected .piece { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* 盤 */
 .board-wrap { display: flex; flex-direction: column; align-items: center; }
@@ -173,25 +172,14 @@ body { position: fixed; inset: 0; }
   z-index: 1;
 }
 
-/* 駒（五角形） */
+/* 駒：art/pieces.webp に14種類×2向きが並ぶ。絵のまわりに影の分の余白がある（39×43 のマスに対して 47×51） */
 .piece {
-  width: 88%;
-  height: 92%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  clip-path: polygon(50% 0%, 84% 14%, 100% 100%, 0% 100%, 16% 14%);
-  background: linear-gradient(180deg, #fbefd4, var(--piece) 60%, #e7d2a6);
-  color: #1a1209;
-  font-size: calc(var(--sq) * 0.56);
-  font-weight: 600;
-  line-height: 1;
-  padding-top: 8%;
-  filter: drop-shadow(0 1px 0 var(--piece-edge));
+  flex: none;
+  width: calc(var(--sq) * 47 / 39);
+  height: calc(var(--sq) * 51 / 39);
+  background: url(art/pieces.webp) 0 0 / 1400% 200% no-repeat;
+  pointer-events: none;
 }
-.piece.gote { transform: rotate(180deg); }
-.piece.promoted { color: var(--red); }
-.piece.small { font-size: calc(var(--sq) * 0.36); flex-direction: column; letter-spacing: -0.05em; }
 
 /* 盤の下の1行（直前の1手・出題・正解/不正解） */
 .message {
@@ -220,13 +208,6 @@ body { position: fixed; inset: 0; }
 .research[hidden] { display: none; }
 .research:not([hidden]) { min-height: 68px; }
 #screen-game:has(.research:not([hidden])) .message { display: none; }
-/* 高さが足りない画面では、枠のぶん盤を少し小さくする */
-#screen-game:has(.research:not([hidden])) {
-  --sq: min(
-    calc((min(100vw, 460px) - 40px) / 9),
-    calc((var(--vh) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--top-space) - 272px) / 12.1)
-  );
-}
 .rs-top { display: flex; align-items: baseline; gap: 10px; font-size: 14px; white-space: nowrap; }
 .rs-last { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .rs-side { margin-left: auto; font-size: 14px; }
@@ -252,7 +233,6 @@ body { position: fixed; inset: 0; }
 
 /* ヒント（正解の手） */
 .sq.hint { background: rgba(60, 140, 240, 0.7) !important; box-shadow: inset 0 0 0 2px rgba(30, 90, 200, 0.9); }
-.hand .chip.hint .piece { outline: 2px solid rgb(80, 150, 230); outline-offset: 1px; }
 
 /* ホーム */
 .data-note { font-size: 13px; color: var(--muted); white-space: pre-line; margin-bottom: 8px; flex: none; }
@@ -536,8 +516,7 @@ body { position: fixed; inset: 0; }
   align-items: center;
   justify-content: center;
 }
-.piece-btn .piece { font-size: calc(var(--sq) * 0.8); }
-.piece-btn .piece.small { font-size: calc(var(--sq) * 0.5); }
+.piece-btn .piece { width: calc(var(--sq) * 47 / 39 * 1.5); height: calc(var(--sq) * 51 / 39 * 1.5); }
 .cancel {
   margin-top: 12px;
   font: inherit;
@@ -546,3 +525,168 @@ body { position: fixed; inset: 0; }
   border: none;
   color: var(--muted);
 }
+
+/* ================= 夜の対局室（盤の画面：対局・復習・研究） =================
+   背景は上から順に、庭と行灯の絵（room）、畳（tatami）、畳の縁（heri）。
+   行灯の足もとが、いつも上の駒台のすぐ後ろに来るように、駒台の位置から測って置く */
+:root { --mj: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif CJK JP", serif; --gold: #d8b25a; --gold2: #f3dc9a; }
+/* アイコンから開くと、画面が時計の分だけ短くなり、いちばん下が空く（iPhone の癖）。そこは html の背景が見えるので、畳の続きを敷く */
+html:has(#screen-game:not([hidden])) { background: #2c2514 url(art/tatami_end.jpg) center bottom / min(100vw, 460px) auto repeat-y; }
+body:has(#screen-game:not([hidden])) { background: none; }
+#screen-game {
+  --w: min(100vw, 460px);
+  --head: 59px;                       /* 見出し2行の高さ */
+  --bottom: calc(env(safe-area-inset-bottom) + 12px);
+  --fix: 210px;                       /* 盤と駒台のほかに要る高さ */
+  --sq: min(
+    calc((var(--w) - 21px) / 9),
+    calc((var(--vh) - env(safe-area-inset-top) - var(--bottom) - var(--top-space) - var(--fix)) / 12.1)
+  );
+  --stand: calc(env(safe-area-inset-top) + var(--top-space) + var(--head)); /* 上の駒台の上端 */
+  --room: calc(var(--w) * 204 / 393); /* 庭の絵の高さ */
+  --roomTop: calc(var(--stand) - var(--w) * 160 / 393);
+  padding-bottom: var(--bottom);
+  position: relative;
+  isolation: isolate;
+  font-family: var(--mj);
+  color: #f6ecd6;
+  background:
+    url(art/room.jpg) center var(--roomTop) / var(--w) var(--room) no-repeat,
+    url(art/tatami.jpg) center calc(var(--roomTop) + var(--room) - 1px) / var(--w) calc(100% - var(--roomTop) - var(--room) + 1px) no-repeat,
+    #10182b;
+}
+#screen-game .top { height: 30px; align-items: center; text-shadow: 0 1px 5px #000; }
+#screen-game .back { margin: -7px 0; padding: 0 14px 0 2px; height: 44px; font-size: 16px; font-weight: 700; color: var(--gold2); text-shadow: inherit; }
+#screen-game .status { font-size: 17px; font-weight: 700; letter-spacing: 0.06em; color: #ffe9b0; }
+#screen-game .status.check { color: #ff9c86; }
+#screen-game .game-title { height: 22px; line-height: 22px; margin: 0 0 7px; padding-left: 2px; color: #e6d9bb; text-shadow: 0 1px 4px #000; }
+
+/* アイコンから開いたとき：時計のぼかしにかからないように下げる。画面の下が空いている（short）ときは、余白を詰めて盤に回す */
+@media (display-mode: standalone) { #screen-game { --top-space: 42px; } }
+body.short #screen-game { --top-space: 42px; --bottom: 4px; }
+
+/* 角を落とした金の枠（ポーカーと同じ形）。外側の色が枠、::before が中 */
+#screen-game .hand, #screen-game .controls button {
+  --k: 9px;
+  --ln: 1px;
+  --oc: polygon(var(--k) 0, calc(100% - var(--k)) 0, 100% var(--k), 100% calc(100% - var(--k)), calc(100% - var(--k)) 100%, var(--k) 100%, 0 calc(100% - var(--k)), 0 var(--k));
+  position: relative;
+  isolation: isolate;
+  border: 0;
+  border-radius: 0;
+  clip-path: var(--oc);
+  background: linear-gradient(160deg, #a5834a, #6b5126 45%, #8d6d36);
+}
+#screen-game .hand::before, #screen-game .controls button::before {
+  content: "";
+  position: absolute;
+  inset: var(--ln);
+  z-index: -1;
+  clip-path: var(--oc);
+  background: linear-gradient(170deg, #2a1c10, #120b07);
+}
+
+/* 駒台 */
+#screen-game .hand { flex-wrap: nowrap; min-height: 0; height: calc(var(--sq) * 1.1 + 8px); padding: 0 10px; gap: 5px; margin: 0; }
+#screen-game .hand::before { background: linear-gradient(rgba(10, 4, 1, 0.35), rgba(10, 4, 1, 0.35)), url(art/stand.jpg) center / 100% 100%; }
+#screen-game .hand.turn { --ln: 1.6px; background: linear-gradient(160deg, #fff0bf, #d8b25a 38%, #a67a30 62%, #f3dc9a); }
+#screen-game .hand.turn::before { background: url(art/stand.jpg) center / 100% 100%; }
+#screen-game .hand .label { flex: none; font-size: 13px; color: #d9c79a; }
+#screen-game .hand.turn .label { color: #ffe9b0; font-weight: 700; }
+#screen-game .hand .chip { flex: 0 1 var(--sq); min-width: 0; display: flex; align-items: center; justify-content: center; }
+#screen-game .hand .chip .count {
+  right: -3px;
+  bottom: 0;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 1px solid #e8c878;
+  border-radius: 9px;
+  background: #8c1f17;
+  color: #fff0c4;
+  font: 700 13px/15px var(--mj);
+  text-align: center;
+}
+#screen-game .chip.selected .piece, #screen-game .sq.selected .piece { transform: translateY(-3px) scale(1.1); }
+#screen-game .hand .chip.selected::before, #screen-game .hand .chip.hint::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 6px;
+  background: radial-gradient(rgba(255, 214, 120, 0.75), rgba(255, 190, 80, 0.2));
+}
+#screen-game .hand .chip.hint::before { background: rgba(60, 140, 240, 0.75); }
+
+/* 盤 */
+#screen-game .board-wrap { margin: 6px -12px 0; } /* 盤は画面の幅いっぱいに置く */
+#screen-game .files { height: 17px; line-height: 16px; margin: 0 12px 0 0; font: 700 13px/16px var(--mj); color: #f0dcae; text-shadow: 0 1px 3px #000; }
+#screen-game .ranks { width: 12px; padding: 2px 0 0 1px; font-size: 11px; font-weight: 700; color: #f0dcae; text-shadow: 0 1px 3px #000; }
+#screen-game .board {
+  --line: #1c0d03;
+  position: relative;
+  isolation: isolate;
+  margin: 0;
+  border: 2px solid #2a1405;
+  background: #c08a4c url(art/board.jpg) center / 100% 100%;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 208, 0.7);
+}
+/* 行灯の明かり */
+#screen-game .board::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: radial-gradient(circle at 50% -8%, rgba(255, 238, 186, 0.62), rgba(255, 220, 150, 0) 50%), linear-gradient(rgba(50, 20, 2, 0) 50%, rgba(50, 20, 2, 0.24));
+}
+/* 盤の厚み */
+#screen-game .board::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: calc(100% + 2px);
+  height: 10px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(#e0b065 0, #9a6226 1px, #7a4718 45%, #3d1f08);
+  box-shadow: 0 12px 18px rgba(0, 0, 0, 0.65), 0 3px 5px rgba(0, 0, 0, 0.5);
+}
+#screen-game .sq.star::before { background: var(--line); }
+#screen-game .sq.last { background: rgba(196, 48, 24, 0.78); box-shadow: inset 0 0 0 1.5px #ffd98a, 0 0 12px rgba(255, 120, 50, 0.7); }
+#screen-game .sq.last-from { background: rgba(196, 48, 24, 0.3); }
+#screen-game .sq.selected { background: rgba(255, 214, 110, 0.72); box-shadow: inset 0 0 0 1.5px #fff0bf; }
+#screen-game .sq.good { background: rgba(52, 148, 74, 0.85); box-shadow: none; }
+#screen-game .sq.target::after { background: rgba(24, 74, 44, 0.72); z-index: 1; }
+#screen-game .sq.target.has-piece::after { background: none; border-color: rgba(24, 92, 50, 0.85); }
+
+#screen-game .hand-bottom { margin-top: 16px; }
+
+/* 盤の下の言葉 */
+#screen-game .message { margin-top: 8px; min-height: 26px; line-height: 26px; font-size: 16px; font-weight: 700; color: #fff6e0; text-shadow: 0 1px 4px #000; }
+#screen-game .message .prev { color: #fff6e0; }
+#screen-game .message.muted { color: #d9c79a; font-weight: 500; }
+#screen-game .message.ask { color: var(--gold2); }
+#screen-game .message.good { color: #a5e29f; }
+#screen-game .message.wrong { color: #ff9c86; }
+#screen-game .qflow { margin-top: 7px; line-height: 20px; color: #d9c79a; text-shadow: 0 1px 4px #000; }
+#screen-game .qflow:not(:empty) + .message { margin-top: 2px; }
+#screen-game .qflow .now { color: var(--gold2); }
+/* 研究：畳の上では読みにくいので、暗い板にのせる */
+#screen-game .research { margin-top: 8px; padding: 6px 10px; background: rgba(14, 9, 6, 0.82); border: 1px solid #6b5126; }
+
+/* ボタン */
+#screen-game .controls { gap: 8px; padding-top: 10px; }
+#screen-game .controls button { height: 44px; padding: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; color: #f6dfa4; }
+#screen-game .controls button:active::before { filter: brightness(1.6); }
+#screen-game .controls button.go { --ln: 1.6px; background: linear-gradient(160deg, #fff0bf, #d8b25a 38%, #a67a30 62%, #f3dc9a); color: #ffe9b0; }
+#screen-game .controls button.go::before { background: linear-gradient(100deg, #7d1a1c, #52100f 60%, #2c0c08); }
+
+/* 本の復習は、問題の流れの1行が増える */
+#screen-game:has(#controls-review:not([hidden]), .qflow:not(:empty)) { --fix: 230px; }
+#screen-game:has(.research:not([hidden])) { --fix: 267px; }
+@media (prefers-reduced-motion: no-preference) {
+  #screen-game .sq .piece, #screen-game .chip .piece { transition: transform 0.12s ease-out; }
+}
+
+/* 成る/成らない */
+.promote-box { font-family: var(--mj); }
+.piece-btn { width: calc(var(--sq) * 1.85); height: calc(var(--sq) * 2.05); }

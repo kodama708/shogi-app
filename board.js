@@ -1,10 +1,16 @@
 // 盤と持ち駒の表示。下に来る側（bottom）を変えられる。
 import * as S from './shogi.js';
 
+// 駒の絵（art/pieces.webp）の並び順。上の段が手前の人の駒、下の段が向かいの人の駒
+const ART = ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P', '+R', '+B', '+S', '+N', '+L', '+P'];
+
 export function pieceEl(t, c, bottom = S.SENTE) {
   const d = document.createElement('div');
-  d.className = 'piece' + (c !== bottom ? ' gote' : '') + (t.startsWith('+') ? ' promoted' : '');
-  d.textContent = S.PIECE_CHAR[t];
+  const far = c !== bottom;
+  d.className = 'piece' + (far ? ' gote' : '') + (t.startsWith('+') ? ' promoted' : '');
+  d.style.backgroundPosition = `${(ART.indexOf(t) / (ART.length - 1)) * 100}% ${far ? 100 : 0}%`;
+  d.setAttribute('role', 'img');
+  d.setAttribute('aria-label', (c === S.SENTE ? '▲' : '△') + S.PIECE_NAME[t]);
   return d;
 }
 
@@ -61,8 +67,12 @@ export class BoardView {
     this.squares.forEach((el, d) => {
       const i = this.toIdx(d);
       const p = pos.board[i];
-      el.replaceChildren();
-      if (p) el.appendChild(pieceEl(p.t, p.c, this.bottom));
+      // 変わったマスだけ描き直す（絵の駒を毎回作り直すと、ちらつくことがあるため）
+      const key = p ? `${p.t}${p.c}${this.bottom}` : '';
+      if (el.dataset.key !== key || opt.slide?.to === i) {
+        el.dataset.key = key;
+        el.replaceChildren(...(p ? [pieceEl(p.t, p.c, this.bottom)] : []));
+      }
       el.classList.toggle('last', opt.last === i);
       el.classList.toggle('good', opt.good === i);
       el.classList.toggle('last-from', opt.lastFrom === i);
@@ -74,6 +84,7 @@ export class BoardView {
     const sides = [[this.el.handBottom, this.bottom], [this.el.handTop, 1 - this.bottom]];
     for (const [el, c] of sides) {
       el.replaceChildren();
+      el.classList.toggle('turn', !!opt.showTurn && c === pos.turn); // 番が来た側の駒台を光らせる
       const label = document.createElement('span');
       label.className = 'label';
       label.textContent = c === S.SENTE ? '▲持駒' : '△持駒';

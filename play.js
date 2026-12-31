@@ -7,13 +7,16 @@ import { moveFromUsi, userColor } from './review.js';
 // nodes：読む局面の数／lines：点数をつける候補手の数
 // spread：最善から少し劣る手をどれくらい選ぶか（点）／limit：これより悪い手は選ばない（点）
 // sees：この手数までの詰みは必ず見つける／miss：それより長い詰みを見逃す割合
-// 3 をぴよ将棋の初段くらいに置くつもりの見当の値。指した感想で直す
+// 3 をぴよ将棋の初段くらいに置くつもりの見当の値。指した感想と games/ の棋譜で直す
+// 2026-12-31：実際に指して「弱すぎる」とのことで作り直した（前の3は、300点以上損する手が100手に約12回。今の3は約2回）
+// 段どうしの対局：3は2に34勝8敗、4は3に22勝9敗、5は4に13勝3敗1分
+export const LADDER = 2; // 段の作りの版。同じ「強さ3」でも中身が違うので、棋譜に残す（前の版の棋譜にはない）
 export const LEVELS = [
-  { id: 1, name: 'やさしい', nodes: 3000, lines: 10, spread: 195, limit: 700, sees: 1, miss: 0.8 },
-  { id: 2, name: '少しやさしい', nodes: 4000, lines: 10, spread: 160, limit: 580, sees: 3, miss: 0.7 },
-  { id: 3, name: 'ふつう', nodes: 7000, lines: 8, spread: 125, limit: 460, sees: 3, miss: 0.5 },
-  { id: 4, name: '少し強い', nodes: 14000, lines: 7, spread: 85, limit: 340, sees: 5, miss: 0.3 },
-  { id: 5, name: '強い', nodes: 22000, lines: 6, spread: 68, limit: 300, sees: 9, miss: 0.1 },
+  { id: 1, name: 'やさしい', nodes: 14000, lines: 7, spread: 85, limit: 340, sees: 5, miss: 0.3 },
+  { id: 2, name: '少しやさしい', nodes: 22000, lines: 6, spread: 68, limit: 300, sees: 9, miss: 0.1 },
+  { id: 3, name: 'ふつう', nodes: 30000, lines: 5, spread: 40, limit: 180, sees: 7, miss: 0.2 },
+  { id: 4, name: '少し強い', nodes: 45000, lines: 4, spread: 28, limit: 135, sees: 9, miss: 0.1 },
+  { id: 5, name: '強い', nodes: 70000, lines: 3, spread: 16, limit: 90, sees: 11, miss: 0.05 },
   { id: 6, name: '本気', ms: 3000, lines: 1, spread: 0, limit: 0, sees: 99, miss: 0 },
 ];
 export const levelOf = (id) => LEVELS.find((l) => l.id === id) || LEVELS[2];

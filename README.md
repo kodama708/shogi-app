@@ -15,3 +15,8 @@
 
 - `sw.js` と `isolate.js`：エンジンに要るヘッダーを足す。最初の1回だけページを読み込み直す
 - 通信できる先は、このページと api.github.com だけにしてある（index.html と sw.js の Content-Security-Policy）
+
+## 絵（art/）
+
+- 背景・駒・盤の木目は Gemini で描いたものを、切り抜き・色合わせして使っている。持ち駒の台はコードで描いた
+- `pieces.webp` は駒14種類×2向き（上の段が手前の人、下の段が向かいの人）。並び順は `board.js` の ART

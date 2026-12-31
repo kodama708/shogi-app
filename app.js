@@ -1,13 +1,18 @@
 import * as S from './shogi.js';
 import * as R from './review.js';
 import * as D from './data.js';
-import { BoardView, pieceEl } from './board.js';
+import { BoardView, pieceEl } from './board.js?v=3';
 import { engineReady, analyze, candidates, dropUnwanted } from './engine.js';
 import * as W from './why.js';
-import * as P from './play.js';
+import * as P from './play.js?v=3';
 import { toUsi } from './memo.js';
 
 const $ = (id) => document.getElementById(id);
+
+// アイコンから開いたとき、画面が時計の分だけ短くなって下が空く（ポーカーと同じ見分け方）。空いた分は style.css で盤に回す
+const fitBottom = () => document.body.classList.toggle('short', !!navigator.standalone && screen.height - innerHeight >= 40);
+fitBottom();
+addEventListener('resize', fitBottom);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -184,6 +189,7 @@ function render() {
     good: app.good,
     slide,
     hint: app.hint,
+    showTurn: app.legal.length > 0 && app.mode !== 'over',
   });
   const side = app.pos.turn === S.SENTE ? '▲先手' : '△後手';
   const st = $('status');
@@ -884,7 +890,7 @@ function newGame() {
   const chs = P.openingChapters(app.books);
   const book = setup.me === S.SENTE && setup.opening === 'book' && chs.length > 0;
   const key = !book ? null : setup.pick || chs[Math.floor(Math.random() * chs.length)].key;
-  openGame({ level: setup.level, me: setup.me, opening: book ? 'book' : 'free', pick: book ? setup.pick : null, key, undos: 0, startedAt: new Date().toISOString(), moves: [] });
+  openGame({ level: setup.level, me: setup.me, opening: book ? 'book' : 'free', pick: book ? setup.pick : null, key, undos: 0, ladder: P.LADDER, startedAt: new Date().toISOString(), moves: [] });
 }
 
 function resumeGame() {
@@ -1029,7 +1035,7 @@ function finishGame(end) {
   D.lsSet(D.LS.game, null);
   saveLast();
   D.saveGame({
-    version: 1, at: new Date().toISOString(), startedAt: g.startedAt, level: g.level, me: g.me === S.SENTE ? 'sente' : 'gote',
+    version: 1, at: new Date().toISOString(), startedAt: g.startedAt, level: g.level, ladder: g.ladder ?? null, me: g.me === S.SENTE ? 'sente' : 'gote',
     opening: g.key, result: end.winner === null ? 'draw' : end.winner === g.me ? 'win' : 'lose', reason: end.reason, undos: g.undos, moves: usis(),
   });
   D.sendPending();
