@@ -370,29 +370,6 @@ body { position: fixed; inset: 0; }
 .set-note:empty { display: none; }
 #screen-setup .go { flex: 2; font-size: 18px; }
 
-/* 対局の振り返り */
-.result-title { font-size: 20px; font-weight: bold; margin: 4px 0 4px; }
-.result-lead { font-size: 15px; line-height: 1.7; margin: 0 0 12px; }
-.pick {
-  width: 100%;
-  font: inherit;
-  text-align: left;
-  color: var(--text);
-  background: none;
-  border: 1px solid #4a4136;
-  border-left: 4px solid #ff8a7a;
-  border-radius: 8px;
-  padding: 11px 12px;
-  margin-bottom: 8px;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.pick:active { background: #3a3229; }
-.pick .no { font-size: 12px; color: var(--muted); white-space: nowrap; }
-.pick b { font-size: 17px; white-space: nowrap; }
-.pick .from-to { margin-left: auto; font-size: 13px; font-family: -apple-system, sans-serif; white-space: nowrap; }
-.pick .ask { font-size: 13px; color: var(--accent); white-space: nowrap; }
 .message button { font: inherit; font-size: 14px; margin-left: 10px; padding: 4px 12px; border-radius: 8px; border: 1px solid var(--accent); background: none; color: var(--accent); }
 
 /* 棋譜（ボタンで開く枠。枠の中だけスクロールする） */
@@ -568,7 +545,7 @@ body.short #screen-game { --top-space: 42px; --bottom: 4px; }
 #screen-game .game-title span { max-width: 43%; overflow: hidden; text-overflow: ellipsis; }
 
 /* 角を落とした金の枠（ポーカーと同じ形）。外側の色が枠、::before が中 */
-#screen-game .hand, #screen-game .controls button {
+#screen-game .hand, #screen-game .controls button, #screen-game .rp-spots button, #screen-game .rp-lines button {
   --k: 9px;
   --ln: 1px;
   --oc: polygon(var(--k) 0, calc(100% - var(--k)) 0, 100% var(--k), 100% calc(100% - var(--k)), calc(100% - var(--k)) 100%, var(--k) 100%, 0 calc(100% - var(--k)), 0 var(--k));
@@ -579,7 +556,7 @@ body.short #screen-game { --top-space: 42px; --bottom: 4px; }
   clip-path: var(--oc);
   background: linear-gradient(160deg, #a5834a, #6b5126 45%, #8d6d36);
 }
-#screen-game .hand::before, #screen-game .controls button::before {
+#screen-game .hand::before, #screen-game .controls button::before, #screen-game .rp-spots button::before, #screen-game .rp-lines button::before {
   content: "";
   position: absolute;
   inset: var(--ln);
@@ -688,6 +665,93 @@ body.short #screen-game { --top-space: 42px; --bottom: 4px; }
 @media (prefers-reduced-motion: no-preference) {
   #screen-game .sq .piece, #screen-game .chip .piece { transition: transform 0.12s ease-out; }
 }
+
+/* 盤の矢印（振り返り）。赤＝指した手、緑＝よい手 */
+.board .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; filter: drop-shadow(0 1px 1.5px rgba(0, 0, 0, 0.6)); }
+.arrows path { stroke: #fff6e0; stroke-width: 0.4; stroke-linejoin: round; }
+.arrows .mine { fill: #d3301f; }
+.arrows .best { fill: #23a05a; }
+.arrows .ring { fill: none; stroke-width: 1.3; }
+.arrows .ring.mine { stroke: #d3301f; }
+.arrows .ring.best { stroke: #1d8f4e; }
+#screen-game .sq.mark-mine { background: rgba(211, 48, 31, 0.32); }
+#screen-game .sq.mark-best { background: rgba(35, 160, 90, 0.4); }
+
+/* ================= 振り返り =================
+   盤を見せたまま、下にグラフ・大事な場面・理由を置く。駒台は盤の左右に立てて、高さを空ける */
+#report { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+#report[hidden] { display: none; }
+#screen-game.report {
+  --head: 36px;
+  --fix: 398px;
+  --sq: min(
+    calc((var(--w) - 104px) / 9),
+    calc((var(--vh) - env(safe-area-inset-top) - var(--bottom) - var(--top-space) - var(--fix)) / 9.9)
+  );
+  --side: calc((var(--w) - var(--sq) * 9 - 16px) / 2 - 41px); /* 駒台の、画面の端からの位置 */
+}
+#screen-game.report .game-title, #screen-game.report .message, #screen-game.report .qflow { display: none; }
+#screen-game.report .top { margin-bottom: 6px; }
+#screen-game.report .board-wrap { margin-top: 0; }
+#screen-game.report .controls { padding-top: 8px; }
+#screen-game.report .hand {
+  --k: 7px;
+  position: absolute;
+  z-index: 1;
+  top: calc(var(--stand) + 17px);
+  left: var(--side);
+  width: 38px;
+  height: auto;
+  min-height: 60px;
+  padding: 7px 0 8px;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 3px;
+}
+#screen-game.report .hand-bottom { left: auto; right: var(--side); top: calc(var(--stand) + 19px + var(--sq) * 9.9); transform: translateY(-100%); flex-direction: column-reverse; --ln: 1.6px; background: linear-gradient(160deg, #fff0bf, #d8b25a 38%, #a67a30 62%, #f3dc9a); }
+#screen-game.report .hand .label { margin: 0; font-size: 12px; line-height: 16px; }
+#screen-game.report .hand .chip { flex: none; width: 32px; height: min(36px, calc(var(--sq) * 1.1)); }
+#screen-game.report .hand .chip .count { right: -2px; bottom: -2px; }
+#screen-game .hand .chip.mark-mine::before, #screen-game .hand .chip.mark-best::before { content: ""; position: absolute; inset: 0; border-radius: 6px; background: rgba(211, 48, 31, 0.6); }
+#screen-game .hand .chip.mark-best::before { background: rgba(35, 160, 90, 0.7); }
+
+.rp-graph { flex: none; position: relative; height: 64px; margin-top: 13px; background: rgba(14, 9, 6, 0.86); border: 1px solid #6b5126; touch-action: none; }
+.rp-graph svg { display: block; width: 100%; height: 100%; }
+.rp-graph .up { fill: rgba(228, 190, 98, 0.6); }
+.rp-graph .down { fill: rgba(112, 143, 224, 0.62); }
+.rp-graph .mid { stroke: #a58a5a; stroke-width: 1; stroke-dasharray: 3 4; }
+.rp-graph .line { fill: none; stroke: #fff6e0; stroke-width: 2; stroke-linejoin: round; }
+.rp-graph .now { stroke: #f3dc9a; stroke-width: 1.5; }
+.rp-graph .now.bad { stroke: #ff8a7a; }
+.rp-graph circle { stroke: #1c1108; stroke-width: 1.5; }
+.rp-graph circle.bad { fill: #e2402c; }
+.rp-graph circle.book { fill: #f3dc9a; }
+.rp-graph circle.dot { fill: #fff6e0; }
+.rp-graph circle.on { stroke: #fff6e0; stroke-width: 2; }
+.rp-graph span { position: absolute; left: 10px; font-size: 12px; line-height: 15px; font-weight: 700; pointer-events: none; text-shadow: 0 0 3px #0e0906, 0 0 3px #0e0906; }
+.rp-graph .me { top: 3px; color: #f3dc9a; }
+.rp-graph .foe { bottom: 3px; color: #b9caf5; }
+
+.rp-spots { flex: none; display: flex; gap: 7px; margin-top: 7px; min-height: 42px; }
+.rp-spots button { flex: 1; min-width: 0; height: 42px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #f6dfa4; font: 500 12px/16px var(--mj); }
+.rp-spots b { font-size: 15px; line-height: 18px; }
+.rp-spots button.on { color: #fff0d8; }
+#screen-game .rp-spots button.on::before { background: linear-gradient(170deg, #4a2f17, #20130a); }
+#screen-game .rp-spots button.on.bad::before { background: linear-gradient(100deg, #7d1a1c, #2c0c08); }
+#screen-game .rp-spots button.on { --ln: 1.6px; background: linear-gradient(160deg, #fff0bf, #d8b25a 38%, #a67a30 62%, #f3dc9a); }
+
+.rp-panel { flex: 1; min-height: 0; margin-top: 7px; padding: 7px 11px 9px; display: flex; flex-direction: column; background: rgba(14, 9, 6, 0.86); border: 1px solid #6b5126; }
+.rp-panel h2 { flex: none; margin: 0; font-size: 17px; line-height: 24px; font-weight: 800; color: #fff6e0; }
+.rp-panel p { flex: 1; min-height: 0; overflow-y: auto; margin: 1px 0 6px; font-size: 14px; line-height: 20px; color: #f0e4c8; }
+.rp-panel p button { font: inherit; margin-left: 10px; padding: 3px 12px; border: 1px solid var(--gold); border-radius: 6px; background: none; color: var(--gold2); }
+.rp-lines { flex: none; display: flex; gap: 8px; }
+.rp-lines button { flex: 1; min-width: 0; height: 42px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font: 500 12px/16px var(--mj); color: #f3e6d2; }
+.rp-lines b { font-size: 15px; line-height: 18px; white-space: nowrap; }
+.rp-lines small { font-size: 12px; font-weight: 500; }
+#screen-game .rp-lines .mine::before { background: linear-gradient(100deg, #6b1a18, #2a0c09); }
+#screen-game .rp-lines .good::before { background: linear-gradient(100deg, #1f5233, #0c1f13); }
+#screen-game .rp-lines .on { --ln: 1.6px; background: linear-gradient(160deg, #fff0bf, #d8b25a 38%, #a67a30 62%, #f3dc9a); }
+#screen-game #report button:active::before { filter: brightness(1.6); }
 
 /* 成る/成らない */
 .promote-box { font-family: var(--mj); }

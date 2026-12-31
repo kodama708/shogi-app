@@ -13,7 +13,7 @@
 <link rel="preload" as="image" href="art/board.jpg">
 <link rel="preload" as="image" href="art/room.jpg">
 <title>将棋（仮）</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
@@ -97,6 +97,17 @@
   <div id="message" class="message"></div>
   <section id="research" class="research" aria-label="エンジンの考え" hidden></section>
 
+  <!-- 対局の振り返り -->
+  <section id="report" aria-label="振り返り" hidden>
+    <div id="rp-graph" class="rp-graph"></div>
+    <div id="rp-spots" class="rp-spots"></div>
+    <div class="rp-panel">
+      <h2 id="rp-title"></h2>
+      <p id="rp-text"></p>
+      <div id="rp-lines" class="rp-lines"></div>
+    </div>
+  </section>
+
   <nav class="controls" id="controls-free">
     <button id="btn-undo" type="button">一手戻す</button>
     <button class="btn-kifu" type="button">棋譜</button>
@@ -127,10 +138,15 @@
     <button id="btn-takeback" type="button">待った</button>
   </nav>
   <nav class="controls" id="controls-over" hidden>
-    <button id="btn-over-look" type="button">‹ 戻る</button>
     <button class="btn-kifu" type="button">棋譜</button>
     <button id="btn-rematch" type="button">もう一局</button>
     <button id="btn-result" type="button" class="go">振り返り</button>
+  </nav>
+  <nav class="controls" id="controls-report" hidden>
+    <button id="btn-rp-prev" type="button">‹ 1手</button>
+    <button id="btn-rp-next" type="button">1手 ›</button>
+    <button id="btn-rp-research" type="button">研究</button>
+    <button id="btn-report-again" type="button">もう一局</button>
   </nav>
 </main>
 
@@ -152,16 +168,6 @@
     </div>
     <div id="why-tabs" class="why-tabs"></div>
     <div id="why-body" class="why-body"></div>
-  </div>
-</div>
-
-<div id="result-sheet" class="sheet" hidden>
-  <div class="sheet-box">
-    <div class="sheet-head">
-      <h2>振り返り</h2>
-      <button type="button" id="btn-result-close" class="close">閉じる</button>
-    </div>
-    <div id="result-body" class="why-body"></div>
   </div>
 </div>
 
@@ -189,6 +195,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

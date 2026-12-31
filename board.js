@@ -4,6 +4,8 @@ import * as S from './shogi.js';
 // 駒の絵（art/pieces.webp）の並び順。上の段が手前の人の駒、下の段が向かいの人の駒
 const ART = ['K', 'R', 'B', 'G', 'S', 'N', 'L', 'P', '+R', '+B', '+S', '+N', '+L', '+P'];
 
+const SVG = 'http://www.w3.org/2000/svg';
+
 export function pieceEl(t, c, bottom = S.SENTE) {
   const d = document.createElement('div');
   const far = c !== bottom;
@@ -30,6 +32,12 @@ export class BoardView {
       board.appendChild(sq);
       this.squares.push(sq);
     }
+    this.arrows = document.createElementNS(SVG, 'svg');
+    this.arrows.setAttribute('class', 'arrows');
+    this.arrows.setAttribute('viewBox', '0 0 90 99'); // 1マス 10 × 11
+    this.arrows.setAttribute('preserveAspectRatio', 'none');
+    this.arrows.setAttribute('aria-hidden', 'true');
+    board.appendChild(this.arrows);
     this.setBottom(S.SENTE);
   }
 
@@ -61,7 +69,33 @@ export class BoardView {
     piece.animate([from, {}], { duration: 220, easing: 'ease-out' }).finished.then(end, end);
   }
 
-  // opt: { selected, targets:Set, last（動いた先）, lastFrom（元いたマス）, slide（すべらせる手）, hint:{from,to}, handSelected:{c,t}, lockHands }
+  // 矢印。元いたマスの駒の字にかからないように、マスの端の近くから出す。打つ手は、行き先を丸で囲む
+  drawArrows(list) {
+    const at = (i) => { const d = this.toIdx(i); return [(d % 9) * 10 + 5, Math.floor(d / 9) * 11 + 5.5]; };
+    const same = list.length > 1 && list.every((a) => a.move.to === list[0].move.to);
+    this.arrows.replaceChildren(...list.map(({ move, kind }, k) => {
+      const [bx, by] = at(move.to);
+      const p = document.createElementNS(SVG, 'path');
+      p.setAttribute('class', kind);
+      if (move.drop) {
+        const r = same && k ? 3.2 : 4.4;
+        p.setAttribute('d', `M${bx - r} ${by}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`);
+        p.classList.add('ring');
+        return p;
+      }
+      const [ax, ay] = at(move.from);
+      const len = Math.hypot(bx - ax, by - ay);
+      const [ux, uy] = [(bx - ax) / len, (by - ay) / len];
+      const off = same ? (k ? 1.6 : -1.6) : 0; // 行き先が同じときは、少しずらして並べる
+      const pt = (along, across) => `${(ax + ux * along - uy * (across + off)).toFixed(2)} ${(ay + uy * along + ux * (across + off)).toFixed(2)}`;
+      const start = 4, tip = len + 2.5, neck = tip - 5;
+      p.setAttribute('d', `M${pt(start, -1.1)}L${pt(neck, -1.1)}L${pt(neck, -3)}L${pt(tip, 0)}L${pt(neck, 3)}L${pt(neck, 1.1)}L${pt(start, 1.1)}Z`);
+      return p;
+    }));
+  }
+
+  // opt: { selected, targets:Set, last（動いた先）, lastFrom（元いたマス）, slide（すべらせる手）, hint:{from,to}, handSelected:{c,t},
+  //        arrows:[{ move, kind }], names:[下の駒台, 上の駒台] の呼び名 }
   render(pos, opt = {}) {
     const tg = opt.targets || new Set();
     this.squares.forEach((el, d) => {
@@ -79,15 +113,18 @@ export class BoardView {
       el.classList.toggle('selected', opt.selected === i);
       el.classList.toggle('target', tg.has(i));
       el.classList.toggle('has-piece', !!p);
+      for (const kind of ['mine', 'best']) el.classList.toggle('mark-' + kind, !!opt.arrows?.some((a) => a.kind === kind && (a.move.from === i || a.move.to === i)));
       el.classList.toggle('hint', !!opt.hint && (opt.hint.from === i || opt.hint.to === i));
     });
+    const arrows = opt.arrows || [];
+    this.drawArrows(arrows);
     const sides = [[this.el.handBottom, this.bottom], [this.el.handTop, 1 - this.bottom]];
-    for (const [el, c] of sides) {
+    for (const [k, [el, c]] of sides.entries()) {
       el.replaceChildren();
       el.classList.toggle('turn', !!opt.showTurn && c === pos.turn); // 番が来た側の駒台を光らせる
       const label = document.createElement('span');
       label.className = 'label';
-      label.textContent = c === S.SENTE ? '▲持駒' : '△持駒';
+      label.textContent = opt.names?.[k] ?? (c === S.SENTE ? '▲持駒' : '△持駒');
       el.appendChild(label);
       for (const t of S.HAND_ORDER) {
         const n = pos.hands[c][t];
@@ -98,11 +135,13 @@ export class BoardView {
         if (opt.handSelected && opt.handSelected.c === c && opt.handSelected.t === t) b.classList.add('selected');
         if (opt.hint && opt.hint.drop === t && c === pos.turn) b.classList.add('hint');
         b.appendChild(pieceEl(t, c, this.bottom));
+        const from = arrows.find((a) => a.move.drop && a.move.piece === t && c === pos.turn);
+        if (from) b.classList.add('mark-' + from.kind);
         if (n > 1) {
-          const k = document.createElement('span');
-          k.className = 'count';
-          k.textContent = n;
-          b.appendChild(k);
+          const badge = document.createElement('span');
+          badge.className = 'count';
+          badge.textContent = n;
+          b.appendChild(badge);
         }
         b.addEventListener('click', () => this.onHand(c, t));
         el.appendChild(b);

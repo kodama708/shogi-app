@@ -1,10 +1,11 @@
 import * as S from './shogi.js';
 import * as R from './review.js';
 import * as D from './data.js';
-import { BoardView, pieceEl } from './board.js?v=3';
+import { BoardView, pieceEl } from './board.js?v=4';
 import { engineReady, analyze, candidates, dropUnwanted } from './engine.js';
-import * as W from './why.js';
+import * as W from './why.js?v=2';
 import * as P from './play.js?v=3';
+import { lineOf, explain } from './explain.js';
 import { toUsi } from './memo.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +19,7 @@ const el = (tag, cls, text) => Object.assign(document.createElement(tag), { clas
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const app = {
-  mode: null,            // 'home' | 'chapters' | 'setup' | 'free' | 'review' | 'look' | 'why' | 'play'（対局中） | 'over'（対局後）
+  mode: null,            // 'home' | 'chapters' | 'setup' | 'free' | 'review' | 'look' | 'why' | 'play'（対局中） | 'over'（対局後） | 'report'（振り返り）
   books: {},
   records: [],
   stats: new Map(),
@@ -29,6 +30,7 @@ const app = {
   selected: null,        // { kind:'board', sq } | { kind:'hand', piece }
   hint: null,
   good: null,            // 正解した手の行き先（次の手が指されるまで緑に光らせる）
+  arrows: null,          // 盤に描く矢印 [{ move, kind: 'mine'|'best' }]（振り返り）
   busy: false,           // 相手の手や咎め方を流している間は触れない
   session: null,
   chapterKey: null,
@@ -184,8 +186,10 @@ function render() {
     selected: app.selected?.kind === 'board' ? app.selected.sq : null,
     handSelected: app.selected?.kind === 'hand' ? { c: app.pos.turn, t: app.selected.piece } : null,
     targets: targets(),
-    last: last ? last.to : null,
-    lastFrom: last?.from ?? null,
+    last: last && !app.arrows ? last.to : null,
+    lastFrom: app.arrows ? null : last?.from ?? null,
+    arrows: app.arrows,
+    names: app.mode === 'report' ? ['自分', '相手'] : null,
     good: app.good,
     slide,
     hint: app.hint,
@@ -202,7 +206,7 @@ function render() {
   } else {
     st.textContent = `${side}の番`;
   }
-  if (game && ['play', 'over'].includes(app.mode)) gameStatus(st);
+  if (game && ['play', 'over', 'report'].includes(app.mode)) gameStatus(st);
   const k = $('kifu');
   k.replaceChildren();
   app.history.forEach((h, i) => {
@@ -252,7 +256,7 @@ function pushMove(move) {
 }
 
 function onSquare(i) {
-  if (app.busy || app.pendingPromote || ['home', 'chapters', 'why', 'look', 'over'].includes(app.mode)) return;
+  if (app.busy || app.pendingPromote || ['home', 'chapters', 'why', 'look', 'over', 'report'].includes(app.mode)) return;
   if (app.mode === 'play' && app.pos.turn !== game.me) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const sel = app.selected;
@@ -271,7 +275,7 @@ function onSquare(i) {
 }
 
 function onHand(c, t) {
-  if (app.busy || app.pendingPromote || ['why', 'look', 'over'].includes(app.mode) || c !== app.pos.turn) return;
+  if (app.busy || app.pendingPromote || ['why', 'look', 'over', 'report'].includes(app.mode) || c !== app.pos.turn) return;
   if (app.mode === 'play' && c !== game.me) return;
   if (app.mode === 'review' && !app.session.myTurn) return;
   const same = app.selected?.kind === 'hand' && app.selected.piece === t;
@@ -308,7 +312,9 @@ function userMove(move) {
 
 // 盤の下のボタンの列を切り替える
 function showControls(name) {
-  for (const n of ['free', 'review', 'look', 'why', 'play', 'over']) $(`controls-${n}`).hidden = n !== name;
+  for (const n of ['free', 'review', 'look', 'why', 'play', 'over', 'report']) $(`controls-${n}`).hidden = n !== name;
+  $('screen-game').classList.toggle('report', name === 'report'); // 振り返りは、盤のまわりの並べ方が違う
+  $('report').hidden = name !== 'report';
 }
 
 // 見出しの2行目。長いときは、いちばん長い部分（章の名前など）を右へ分けて、真ん中の行灯に重ならないようにする
@@ -334,6 +340,7 @@ function startBoard(mode, bottom, start = null) {
   app.startLast = start?.name ? { to: start.lastTo, text: start.last } : null;
   app.history = [];
   app.good = null;
+  app.arrows = null;
   shown = -1;
   app.legal = S.legalMoves(app.pos);
   app.selected = null;
@@ -362,12 +369,12 @@ function startFree() {
 
 // 見直している局面から始める
 function researchFromLook() {
-  const s = source();
+  const s = app.session;
   const at = { pos: app.pos, history: app.history, startLast: app.startLast };
   const keep = { look, back: app.back, title: titleText, again: $('btn-again').hidden, first: $('btn-first').hidden };
-  $('btn-back').textContent = game ? '‹ 対局に戻る' : '‹ 復習に戻る';
+  $('btn-back').textContent = '‹ 復習に戻る';
   setTitle(`研究　${keep.title}`);
-  openResearch({ ...at, me: s.me, names: s.names || ['四間飛車', '居飛車'], keep });
+  openResearch({ ...at, me: s.me, names: ['四間飛車', '居飛車'], keep });
 }
 
 function openResearch({ pos, history, startLast, me, names, keep }) {
@@ -452,11 +459,12 @@ function showResearch(r, error) {
   box.replaceChildren(top, next);
 }
 
-// 研究を終える。復習から来たときは、見直していた所に帰る
+// 研究を終える。復習や振り返りから来たときは、見ていた所に帰る
 function closeResearch() {
   const { keep, base } = study;
   leaveResearch();
   if (!keep) return goMenu('home');
+  if (keep.report) return backToReport(keep.report);
   setBack(keep.back);
   setTitle(keep.title);
   $('btn-again').hidden = keep.again;
@@ -619,7 +627,7 @@ function finishReview(s) {
 let look = null; // { n: 見ている手数, saved: 帰る先 }
 
 function openLook() {
-  if (!['review', 'over'].includes(app.mode) || app.busy || !app.history.length) return;
+  if (app.mode !== 'review' || app.busy || !app.history.length) return;
   const m = $('message');
   look = {
     mode: app.mode,
@@ -669,13 +677,10 @@ $('btn-look-back').addEventListener('click', closeLook);
 
 // ================= なぜ？（間違えた手と本の手を比べる） =================
 
-// 比べる問題の持ち主：復習なら今の出題、対局のあとなら振り返り
-const source = () => app.session || game?.study || null;
-
 const why = { at: 0, replay: null, saved: null };
 
 function openWhy(i) {
-  const s = source();
+  const s = app.session;
   if (!s?.misses.length) return;
   why.at = i;
   $('why-sheet').hidden = false;
@@ -689,7 +694,7 @@ async function runWhy(s, miss) {
   miss.running = true;
   miss.error = null;
   miss.rows = [];
-  const show = () => { if (source() === s && !$('why-sheet').hidden && s.misses[why.at] === miss) renderWhy(s); };
+  const show = () => { if (app.session === s && !$('why-sheet').hidden && s.misses[why.at] === miss) renderWhy(s); };
   show();
   try {
     for (const m of [...miss.wrong, miss.book]) {
@@ -726,7 +731,7 @@ function renderWhy(s) {
   body.replaceChildren();
   const moves = [...miss.wrong, miss.book];
   const aim = aimOf(s, miss);
-  const best = s.best || '本の手';
+  const best = '本の手';
   if (aim) {
     const box = el('div', 'why-aim');
     box.append(el('div', 'why-kind', `本の狙い${miss.q ? `（問${miss.q}）` : ''}`), el('p', '', aim));
@@ -738,7 +743,7 @@ function renderWhy(s) {
   }
   if (miss.result) {
     const book = miss.result[miss.result.length - 1];
-    const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine, best));
+    const texts = miss.wrong.map((_, k) => W.verdict(miss.result[k], book, miss.mine));
     body.append(el('p', 'why-verdict', texts[texts.length - 1]));
   }
   moves.forEach((m, k) => {
@@ -750,7 +755,7 @@ function renderWhy(s) {
     if (r) head.append(el('span', 'why-score ' + (r.score >= 0 ? 'plus' : 'minus'), W.scoreText(r)));
     card.append(head);
     if (r) {
-      card.append(el('div', 'why-side', W.sideText(r, s.names)));
+      card.append(el('div', 'why-side', W.sideText(r)));
       const line = el('div', 'why-line');
       for (const x of r.steps.slice(1)) line.append(el('span', '', x.text.replace('　', '')), ' ');
       card.append(line);
@@ -768,7 +773,7 @@ function renderWhy(s) {
     b.addEventListener('click', () => runWhy(s, miss));
     body.append(b);
   }
-  body.append(el('p', 'why-note', s.note || '点数は四間飛車から見た形勢です（＋なら四間飛車がよい）。短い時間で調べた目安です。正解は本で決めています。'));
+  body.append(el('p', 'why-note', '点数は四間飛車から見た形勢です（＋なら四間飛車がよい）。短い時間で調べた目安です。正解は本で決めています。'));
 }
 
 // 読み筋を盤で1手ずつ見る。終わったら元の問題の局面に戻す
@@ -785,7 +790,7 @@ function openReplay(r, label) {
 function showReplay() {
   const { r, label, n } = why.replay;
   const base = r.steps[0];
-  const miss = source().misses[why.at];
+  const miss = app.session.misses[why.at];
   app.pos = n < r.steps.length ? r.steps[n].pos : r.end;
   if (n === 0) app.pos = base.pos;
   app.history = r.steps.slice(0, n);
@@ -810,12 +815,8 @@ function closeReplay() {
   $('why-sheet').hidden = false;
 }
 
-$('btn-why').addEventListener('click', () => { if (!app.busy) openWhy(source().misses.length - 1); });
-// 閉じる。対局の振り返りから開いたときは、その一覧に戻る
-function closeWhy() {
-  $('why-sheet').hidden = true;
-  if (app.mode === 'over') openResult();
-}
+$('btn-why').addEventListener('click', () => { if (!app.busy) openWhy(app.session.misses.length - 1); });
+const closeWhy = () => { $('why-sheet').hidden = true; };
 $('btn-why-close').addEventListener('click', closeWhy);
 $('why-sheet').addEventListener('click', (e) => { if (e.target === $('why-sheet')) closeWhy(); });
 $('btn-why-prev').addEventListener('click', () => { why.replay.n--; showReplay(); });
@@ -825,7 +826,7 @@ $('btn-why-back').addEventListener('click', closeReplay);
 // ================= 対局 =================
 
 // 対局1つ分。{ level, me, opening: 'book'|'free', pick: 選んだ章（null＝どれか）, key: 相手が使う章,
-//   undos, startedAt, end: { winner, reason } | null, review: 振り返りの結果, study: 「なぜ？」に渡す問題 }
+//   undos, startedAt, end: { winner, reason } | null, review: 振り返りの結果 { scores, picks } }
 let game = null;
 let indexes = { books: null, map: new Map() };
 
@@ -919,7 +920,7 @@ function openGame({ moves, ...g }) {
   if (!at) return false;
   setBack('home');
   app.session = null;
-  game = { ...g, end: g.end || null, review: g.review || null, study: null };
+  game = { ...g, end: g.end || null, review: g.review?.scores ? g.review : null }; // 点数の並びがない前の形の結果は、調べ直す
   startBoard('play', game.me);
   Object.assign(app, { pos: at.pos, history: at.history, legal: S.legalMoves(at.pos) });
   shown = app.history.length;
@@ -940,7 +941,7 @@ function gameTitle() {
 }
 
 function gameData() {
-  const { study: _s, history, last: _l, reviewing: _r, progress: _p, error: _e, ...g } = game;
+  const { history, last: _l, reviewing: _r, progress: _p, error: _e, scores: _s, ...g } = game;
   return { ...g, moves: (history || app.history).map((h) => toUsi(h.move)) };
 }
 const saveGame = () => D.lsSet(D.LS.game, gameData());
@@ -949,11 +950,13 @@ function gameStatus(st) {
   const g = game;
   if (g.end) {
     st.classList.remove('check');
-    st.textContent = resultText(g);
+    st.textContent = app.mode === 'report' ? shortResult(g) : resultText(g);
   } else st.textContent = (app.pos.turn === g.me ? 'あなたの番' : '相手の番') + (S.inCheck(app.pos) ? '（王手）' : '');
 }
 
 const resultText = (g) => (g.end.winner === null ? '引き分け' : g.end.winner === g.me ? 'あなたの勝ち' : 'あなたの負け');
+
+const shortResult = (g) => `${g.history.length}手で${g.end.winner === null ? '引き分け' : g.end.winner === g.me ? '勝ち' : '負け'}`;
 
 // ---- 指す ----
 
@@ -1064,20 +1067,19 @@ function showOver(g) {
   showControls('over');
   render();
   setMessage(`まで${app.history.length}手（${g.end.reason}）　${resultText(g)}`, g.end.winner === g.me ? 'good' : 'muted');
-  $('btn-over-look').disabled = !app.history.length;
-  buildStudy(g);
-  resultButton(g);
+  reviewMoved(g);
   if (!g.review) reviewGame(g);
 }
 
-// ---- 振り返り ----
+// ---- 振り返り：調べる ----
 
 const SCAN_MS = 250;  // 1局面ずつざっと調べる時間
 const CHECK_MS = 1200; // 大きく動いた所を調べ直す時間
 
-function resultButton(g) {
+// 調べ具合が変わったら、ボタンと、開いていれば振り返りの画面に出す
+function reviewMoved(g) {
   $('btn-result').textContent = g.review || !g.progress ? '振り返り' : `${g.progress}%`;
-  if (!$('result-sheet').hidden) renderResult(g);
+  if (app.mode === 'report') renderReport();
 }
 
 // 全部の局面をざっと調べ、大きく動いた手だけ長めに調べ直してから、3つまで選ぶ
@@ -1088,108 +1090,303 @@ async function reviewGame(g) {
   const { history } = g;
   const all = [...history.map((h) => h.pos), g.last];
   const wanted = () => game === g;
-  const best = new Map();
+  const pv = new Map();
   const score = async (i, ms) => {
     const p = all[i];
     const sign = p.turn === g.me ? 1 : -1;
     if (!S.legalMoves(p).length) return -30000 * sign;
     const r = await analyze(S.toSfen(p), ms, wanted);
     if (!r) return null;
-    best.set(i, r.pv[0]);
+    pv.set(i, r.pv);
     return sign * cpOf(r);
   };
+  const scores = [];
+  g.scores = scores;
   try {
-    const scores = [];
     for (let i = 0; i < all.length; i++) {
-      scores.push(await score(i, SCAN_MS));
+      const v = await score(i, SCAN_MS);
       if (!wanted()) return;
+      scores.push(v);
       g.progress = Math.max(1, Math.floor(((i + 1) / all.length) * 90));
-      resultButton(g);
+      reviewMoved(g);
     }
     for (const d of P.bigDrops(history, scores, g.me, 6)) {
-      for (const i of [d.i, d.i + 1]) scores[i] = await score(i, CHECK_MS);
-      if (!wanted()) return;
+      for (const i of [d.i, d.i + 1]) {
+        const v = await score(i, CHECK_MS);
+        if (!wanted()) return;
+        scores[i] = v;
+      }
       g.progress = Math.min(99, g.progress + 2);
-      resultButton(g);
+      reviewMoved(g);
     }
-    const drops = P.bigDrops(history, scores, g.me, 99).filter((d) => best.get(d.i) !== toUsi(history[d.i].move));
+    // mine・good：指した手とよい手の、そのあとの読み筋（最初の手を含む）
+    const drops = P.bigDrops(history, scores, g.me, 99).filter((d) => pv.get(d.i)?.[0] !== toUsi(history[d.i].move));
     const picks = drops.sort((a, b) => b.drop - a.drop).slice(0, 3).sort((a, b) => a.i - b.i)
-      .map((d) => ({ i: d.i, before: d.before, after: d.after, drop: d.drop, best: best.get(d.i) }));
-    g.review = { picks };
-    buildStudy(g);
+      .map(({ i, before, after, drop }) => ({ i, before, after, drop, mine: [toUsi(history[i].move), ...(pv.get(i + 1) || [])].slice(0, 16), good: pv.get(i).slice(0, 16) }));
+    g.review = { scores, picks };
     saveLast();
   } catch (e) { if (wanted()) g.error = e.message; }
   finally {
     g.reviewing = false;
     g.progress = 0;
-    if (wanted()) resultButton(g);
+    if (wanted()) {
+      reviewMoved(g);
+      if (app.mode === 'report' && g.review && !rep.touched) showWorst();
+    }
   }
 }
 
-// 選んだ手を、「なぜ？」の画面がそのまま使える形にする
-function buildStudy(g) {
+// ---- 振り返り：見る ----
+
+// at：見ている局面（何手指したあとか）。その次の手が「大事な場面」なら、指す前の局面に矢印を描いて説明する
+// line：「指した手」「よい手」の続きを盤で動かしているとき { kind: 'mine'|'good', n: 何手目まで }
+// touched：自分で動かしたか（調べ終わったときに、勝手に場面を変えないため）
+let rep = null;
+
+function openReport() {
+  const g = game;
+  rep = { at: g.history.length, line: null, touched: false, timer: 0, spots: [], for: undefined };
+  app.mode = 'report';
+  setBack('home');
+  showControls('report');
+  if (g.review) showWorst(); else renderReport();
+}
+
+// いちばん響いた場面を開く。なければ、本と別れた所か最後の局面
+function showWorst() {
+  const spots = reportSpots();
+  const worst = spots.filter((x) => x.pick).sort((a, b) => b.pick.drop - a.pick.drop)[0];
+  goReport((worst || spots[0])?.i ?? game.history.length, false);
+}
+
+// 大事な場面：本と別れた所と、大きく形勢を損ねた手（手順の早い順）
+function reportSpots() {
+  const g = game;
+  if (rep.for === g.review) return rep.spots;
+  rep.for = g.review;
   const { history } = g;
-  g.study = {
-    me: g.me, names: ['あなた', '相手'], best: '最善の手',
-    note: '点数はあなたから見た形勢です（＋ならあなたがよい）。短い時間で調べた目安です。',
-    misses: (g.review?.picks || []).map((p) => {
-      const h = history[p.i];
-      return { no: p.i + 1, pos: h.pos, prev: history[p.i - 1]?.move ?? null, wrong: [h.move], book: R.moveFromUsi(h.pos, p.best), mine: true };
-    }).filter((m) => m.book),
-  };
+  const left = leftBookAt(g);
+  const picks = (g.review?.picks || []).flatMap((pick) => {
+    const { pos } = history[pick.i];
+    const prev = history[pick.i - 1]?.move ?? null;
+    const mine = lineOf(pos, prev, pick.mine);
+    const good = lineOf(pos, prev, pick.good);
+    if (!mine.steps.length || !good.steps.length) return [];
+    return [{ i: pick.i, pick, mine, good, words: explain({ me: g.me, prev, mine, good, after: pick.after, before: pick.before }) }];
+  });
+  rep.spots = [...(left && !picks.some((x) => x.i === left.at) ? [{ i: left.at, left }] : []), ...picks].sort((a, b) => a.i - b.i);
+  return rep.spots;
 }
 
-function openResult() {
-  $('result-sheet').hidden = false;
-  renderResult(game);
+function stopLine() {
+  clearInterval(rep?.timer);
 }
 
-const point = (n) => W.scoreText({ score: n, mate: Math.abs(n) >= 30000 });
+function goReport(at, byHand = true) {
+  stopLine();
+  rep.at = Math.max(0, Math.min(game.history.length, at));
+  rep.line = null;
+  if (byHand) rep.touched = true;
+  renderReport();
+}
 
-function renderResult(g) {
+// 続きを、自動で1手ずつ動かす。もう一度押すと、元の局面に戻る
+function playLine(kind) {
+  stopLine();
+  rep.touched = true;
+  if (rep.line?.kind === kind) { rep.line = null; return renderReport(); }
+  rep.line = { kind, n: 0 };
+  stepLine(1);
+  rep.timer = setInterval(() => {
+    if (app.mode !== 'report' || !stepLine(1)) stopLine();
+  }, 1100);
+  return undefined;
+}
+
+function stepLine(d) {
+  const spot = reportSpots().find((x) => x.i === rep.at);
+  const n = rep.line.n + d;
+  if (n > spot[rep.line.kind].steps.length) return false;
+  if (n <= 0) rep.line = null; else rep.line.n = n;
+  renderReport();
+  return n < spot[rep.line?.kind]?.steps.length;
+}
+
+function moveReport(d) {
+  stopLine();
+  rep.touched = true;
+  if (rep.line) stepLine(d); else goReport(rep.at + d);
+}
+
+function renderReport() {
+  const g = game;
   const { history } = g;
-  const body = $('result-body');
-  const picks = g.review?.picks || [];
-  const nodes = [el('p', 'result-title', `${resultText(g)}（${history.length}手・${g.end.reason}）`)];
-  if (!engineReady()) nodes.push(el('p', 'result-lead', 'いまはエンジンを使えないので、手の振り返りは出せません。'));
-  else if (g.error) {
-    const b = Object.assign(el('button', 'why-see', 'もう一度調べる'), { type: 'button' });
-    b.addEventListener('click', () => { reviewGame(g); renderResult(g); });
-    nodes.push(el('p', 'why-error', g.error), b);
-  } else if (!g.review) nodes.push(el('p', 'result-lead', `1手ずつ調べています… ${g.progress || 0}%`));
-  else if (!picks.length) nodes.push(el('p', 'result-lead', '形勢を大きく損ねた手は、ありませんでした。'));
-  else {
-    const worst = picks.reduce((a, p) => (p.drop > a.drop ? p : a));
-    nodes.push(el('p', 'result-lead', `いちばん響いたのは、${worst.i + 1}手目の ${history[worst.i].text.replace('　', '')} です。`));
-    picks.forEach((p, k) => {
-      const b = Object.assign(el('button', 'pick'), { type: 'button' });
-      b.append(el('span', 'no', `${p.i + 1}手目`), el('b', '', history[p.i].text.replace('　', '')),
-        el('span', 'from-to', `${point(p.before)} → ${point(p.after)}`), el('span', 'ask', 'なぜ？'));
-      b.addEventListener('click', () => { $('result-sheet').hidden = true; openWhy(k); });
-      nodes.push(b);
-    });
+  const spots = reportSpots();
+  const spot = spots.find((x) => x.i === rep.at);
+  const line = rep.line && spot?.[rep.line.kind];
+  // 盤
+  const steps = line ? line.steps.slice(0, rep.line.n) : [];
+  app.history = [...history.slice(0, rep.at), ...steps];
+  app.pos = line ? line.steps[rep.line.n]?.pos ?? line.end : history[rep.at]?.pos ?? g.last;
+  app.legal = S.legalMoves(app.pos);
+  app.selected = null;
+  app.arrows = null;
+  if (spot && !line) {
+    const h = history[spot.i];
+    const best = spot.pick ? [spot.good.steps[0].move] : spot.left.book.map((u) => R.moveFromUsi(h.pos, u)).filter(Boolean).slice(0, 2);
+    app.arrows = [{ move: h.move, kind: 'mine' }, ...best.map((move) => ({ move, kind: 'best' }))];
   }
-  const bk = bookNote(g, history);
-  if (bk) {
-    const box = el('div', 'why-aim');
-    box.append(el('div', 'why-kind', '本とのちがい'), el('p', '', bk));
-    nodes.push(box);
+  render();
+  // グラフと場面のボタン
+  drawGraph(g, spots, spot);
+  $('rp-spots').replaceChildren(...spots.map((x) => {
+    const b = Object.assign(el('button', [x === spot ? 'on' : '', x.pick ? 'bad' : ''].join(' ').trim()), { type: 'button' });
+    b.append(el('b', '', `${x.i + 1}手目`), el('span', '', x.pick ? flat(history[x.i].text) : '本と別れる'));
+    b.setAttribute('aria-pressed', x === spot);
+    b.addEventListener('click', () => goReport(x.i));
+    return b;
+  }));
+  // 言葉
+  const [title, text, retry] = reportWords(g, spot, line);
+  $('rp-title').textContent = title;
+  $('rp-text').textContent = text;
+  if (retry) {
+    const b = Object.assign(el('button', '', 'もう一度調べる'), { type: 'button' });
+    b.addEventListener('click', () => { reviewGame(g); renderReport(); });
+    $('rp-text').append(b);
   }
-  nodes.push(el('p', 'why-note', `強さ${g.level}（${P.levelOf(g.level).name}）　待った ${g.undos}回${picks.length ? '　点数はあなたから見たもの' : ''}`));
-  body.replaceChildren(...nodes);
+  $('rp-lines').replaceChildren(...(spot?.pick ? [['mine', '指した手', spot.pick.after], ['good', 'よい手', spot.pick.before]] : []).map(([kind, name, score]) => {
+    const on = rep.line?.kind === kind;
+    const b = Object.assign(el('button', kind + (on ? ' on' : '')), { type: 'button' });
+    const move = el('b', '', flat(spot[kind].steps[0].text));
+    move.prepend(el('small', '', on ? '■ 続き ' : `▶ ${name} `));
+    b.append(el('span', '', on ? '元の局面に戻る' : `${side(score)}　${point(score)}`), move);
+    b.addEventListener('click', () => playLine(kind));
+    return b;
+  }));
+  $('btn-rp-prev').disabled = rep.at === 0;
+  $('btn-rp-next').disabled = line ? rep.line.n >= line.steps.length : rep.at >= history.length;
+}
+
+const flat = (text) => text.replace('　', '');
+const rated = (score) => ({ score, mate: Math.abs(score) >= 30000 });
+const point = (score) => W.scoreText(rated(score));
+const side = (score) => W.sideText(rated(score), ['自分', '相手']);
+
+// [見出し, 文, もう一度調べるボタンを出すか]
+function reportWords(g, spot, line) {
+  const { history } = g;
+  if (line) {
+    const { kind, n } = rep.line;
+    return [`${kind === 'mine' ? '指した手' : 'よい手'}の続き ${n}/${line.steps.length}　${flat(line.steps[n - 1].text)}`, spot.words[kind]];
+  }
+  if (spot?.pick) return [spot.words.title, spot.words.both || spot.words.mine + spot.words.good];
+  if (spot) return ['本と別れた所です', bookNote(g)];
+  const at = rep.at;
+  const scores = g.review?.scores || g.scores || [];
+  const now = scores[at] == null ? '' : `形勢は、${side(scores[at])}（${point(scores[at])}）。`;
+  const title = at ? `${at}手目　${flat(history[at - 1].text)}` : '開始局面';
+  if (!engineReady()) return [title, 'いまはエンジンを使えないので、形勢は出せません。アプリを開き直すと使えることがあります。'];
+  if (g.error) return ['調べられませんでした', g.error, true];
+  if (!g.review) return [`調べています… ${g.progress || 0}%`, `${title}。${now}調べながら、盤を動かせます。`];
+  if (at === history.length) return [`${title}　まで`, `${resultText(g)}（${g.end.reason}）。${g.review.picks.length ? '' : '形勢を大きく損ねた手は、ありませんでした。'}待った ${g.undos}回。`];
+  if (at === 0) return [title, `強さ${g.level}（${P.levelOf(g.level).name}）との対局。${bookNote(g) || ''}`];
+  return [title, now];
+}
+
+// 形勢のグラフ。上が自分、下が相手。指でなぞると、その局面へ動く
+const SVG = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs, ...kids) => {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  n.append(...kids);
+  return n;
+};
+const EDGE = 12; // グラフの左右の余白
+
+function drawGraph(g, spots, spot) {
+  const box = $('rp-graph');
+  const w = box.clientWidth, h = box.clientHeight;
+  const n = g.history.length || 1;
+  const scores = g.review?.scores || g.scores || [];
+  const x = (i) => +(EDGE + (i / n) * (w - 2 * EDGE)).toFixed(1);
+  const y = (s) => +(6 + (1 - P.winRate(s)) * (h - 12)).toFixed(1);
+  const mid = h / 2;
+  const pts = scores.flatMap((s, i) => (s == null ? [] : [[x(i), y(s)]]));
+  const root = svg('svg', { viewBox: `0 0 ${w} ${h}`, role: 'img', 'aria-label': '形勢のグラフ。上が自分、下が相手' });
+  if (pts.length > 1) {
+    const d = pts.map(([a, b], i) => `${i ? 'L' : 'M'}${a} ${b}`).join('');
+    const area = `${d}L${pts.at(-1)[0]} ${mid}L${pts[0][0]} ${mid}Z`;
+    root.append(
+      svg('clipPath', { id: 'rp-up' }, svg('rect', { x: 0, y: 0, width: w, height: mid })),
+      svg('clipPath', { id: 'rp-down' }, svg('rect', { x: 0, y: mid, width: w, height: mid })),
+      svg('path', { d: area, class: 'up', 'clip-path': 'url(#rp-up)' }),
+      svg('path', { d: area, class: 'down', 'clip-path': 'url(#rp-down)' }),
+    );
+    root.append(svg('path', { d: `M${EDGE} ${mid}H${w - EDGE}`, class: 'mid' }), svg('path', { d, class: 'line' }));
+  } else root.append(svg('path', { d: `M${EDGE} ${mid}H${w - EDGE}`, class: 'mid' }));
+  const at = spot ? spot.i + 1 : rep.at; // 大事な場面では、その手を指したあとの点（下がった先）に印を置く
+  root.append(svg('path', { d: `M${x(at)} 3V${h - 3}`, class: spot?.pick ? 'now bad' : 'now' }));
+  for (const s of spots) {
+    if (scores[s.i + 1] == null) continue;
+    root.append(svg('circle', { cx: x(s.i + 1), cy: y(scores[s.i + 1]), r: s === spot ? 6.5 : 5, class: `${s.pick ? 'bad' : 'book'}${s === spot ? ' on' : ''}` }));
+  }
+  if (!spot && scores[at] != null) root.append(svg('circle', { cx: x(at), cy: y(scores[at]), r: 4.5, class: 'dot' }));
+  box.replaceChildren(root, el('span', 'me', '自分がよい'), el('span', 'foe', '相手がよい'));
+}
+
+function touchGraph(e) {
+  if (!rep || app.mode !== 'report') return;
+  const box = $('rp-graph').getBoundingClientRect();
+  const n = game.history.length;
+  const at = ((e.clientX - box.left - EDGE) / (box.width - 2 * EDGE)) * n;
+  const near = reportSpots().map((s) => [s.i, Math.abs(s.i + 1 - at) * (box.width - 2 * EDGE) / (n || 1)]).sort((a, b) => a[1] - b[1])[0];
+  const to = near && near[1] <= 12 ? near[0] : Math.max(0, Math.min(n, Math.round(at)));
+  if (to !== rep.at || rep.line) goReport(to);
+}
+
+$('rp-graph').addEventListener('pointerdown', (e) => { $('rp-graph').setPointerCapture(e.pointerId); touchGraph(e); });
+$('rp-graph').addEventListener('pointermove', (e) => { if ($('rp-graph').hasPointerCapture(e.pointerId)) touchGraph(e); });
+$('btn-rp-prev').addEventListener('click', () => moveReport(-1));
+$('btn-rp-next').addEventListener('click', () => moveReport(1));
+$('btn-rp-research').addEventListener('click', () => {
+  stopLine();
+  rep.touched = true;
+  const keep = { report: rep };
+  const at = { pos: app.pos, history: app.history, startLast: null };
+  $('btn-back').textContent = '‹ 振り返りに戻る';
+  setTitle('研究');
+  openResearch({ ...at, me: game.me, names: ['自分', '相手'], keep });
+});
+
+function backToReport(r) {
+  rep = r;
+  app.mode = 'report';
+  app.startLast = null;
+  shown = -1;
+  setBack('home');
+  gameTitle();
+  showControls('report');
+  setMessage('');
+  renderReport();
 }
 
 // 本の形で指したとき、あなたが最初に本から外れた所
-function bookNote(g, history) {
+function leftBookAt(g) {
   if (g.opening !== 'book' || !app.books[g.key]) return null;
   const keys = [g.key, ...P.openingChapters(app.books).map((c) => c.key).filter((k) => k !== g.key)];
-  const left = P.leftBook(keys.map(bookIndexOf), history, g.me);
+  return P.leftBook(keys.map(bookIndexOf), g.history, g.me);
+}
+
+function bookNote(g) {
+  if (g.opening !== 'book' || !app.books[g.key]) return null;
+  const left = leftBookAt(g);
   const title = `「${app.books[g.key].title}」の形。`;
   if (!left) return `${title}本に載っている局面では、すべて本の手を指せました。`;
-  const h = history[left.at];
-  const prev = history[left.at - 1]?.move ?? null;
-  const names = left.book.slice(0, 3).map((u) => S.moveToKifu(h.pos, R.moveFromUsi(h.pos, u), prev).replace('　', ''));
-  return `${title}${left.no}手目の ${h.text.replace('　', '')} で本から外れました${left.bad ? '（本の失敗例の手）' : ''}。本の手は ${names.join('、')}。`;
+  const h = g.history[left.at];
+  const prev = g.history[left.at - 1]?.move ?? null;
+  const names = left.book.slice(0, 3).map((u) => flat(S.moveToKifu(h.pos, R.moveFromUsi(h.pos, u), prev)));
+  return `${title}本の手は ${names.join('、')}。指したのは ${flat(h.text)}${left.bad ? '（本の失敗例の手）' : ''}。`;
 }
 
 $('btn-start').addEventListener('click', newGame);
@@ -1199,11 +1396,9 @@ $('btn-resign').addEventListener('click', () => {
   if (app.mode !== 'play' || !confirm('投了しますか？')) return;
   finishGame({ winner: 1 - game.me, reason: '投了' });
 });
-$('btn-over-look').addEventListener('click', openLook);
 $('btn-rematch').addEventListener('click', openSetup);
-$('btn-result').addEventListener('click', openResult);
-$('btn-result-close').addEventListener('click', () => { $('result-sheet').hidden = true; });
-$('result-sheet').addEventListener('click', (e) => { if (e.target === $('result-sheet')) $('result-sheet').hidden = true; });
+$('btn-result').addEventListener('click', openReport);
+$('btn-report-again').addEventListener('click', openSetup);
 
 // ================= ボタン =================
 

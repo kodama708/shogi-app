@@ -16,6 +16,11 @@
 - `sw.js` と `isolate.js`：エンジンに要るヘッダーを足す。最初の1回だけページを読み込み直す
 - 通信できる先は、このページと api.github.com だけにしてある（index.html と sw.js の Content-Security-Policy）
 
+## 対局の振り返り
+
+- 形勢はエンジンで全局面を調べ、勝ちやすさが大きく下がった手を3つまで選ぶ（`app.js` の reviewGame、`play.js` の bigDrops）
+- 理由の文は `explain.js`。読み筋をたどって駒の損得を数え、確かめられることだけを書く
+
 ## 絵（art/）
 
 - 背景・駒・盤の木目は Gemini で描いたものを、切り抜き・色合わせして使っている。持ち駒の台はコードで描いた
