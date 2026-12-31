@@ -311,6 +311,18 @@ function showControls(name) {
   for (const n of ['free', 'review', 'look', 'why', 'play', 'over']) $(`controls-${n}`).hidden = n !== name;
 }
 
+// 見出しの2行目。長いときは、いちばん長い部分（章の名前など）を右へ分けて、真ん中の行灯に重ならないようにする
+let titleText = '';
+function setTitle(text) {
+  titleText = text;
+  const parts = text.split('　').filter(Boolean);
+  const right = parts.join('　').length > 11 ? parts.filter((p) => !/^\d巻/.test(p)).reduce((a, b) => (b.length > a.length ? b : a), '') : null;
+  $('game-title').replaceChildren(
+    el('span', '', parts.filter((p) => p !== right).join('　')),
+    el('span', '', right || ''),
+  );
+}
+
 function setBack(name) {
   app.back = name;
   $('btn-back').textContent = name === 'home' ? '‹ ホーム' : '‹ 章を選ぶ';
@@ -344,7 +356,7 @@ let study = null; // { base: 始めの局面, me, names, seen: 調べた局面 �
 function startFree() {
   setBack('home');
   app.session = null;
-  $('game-title').textContent = '研究';
+  setTitle('研究');
   openResearch({ pos: S.initialPosition(), history: [], startLast: null, me: S.SENTE, names: ['先手', '後手'], keep: null });
 }
 
@@ -352,9 +364,9 @@ function startFree() {
 function researchFromLook() {
   const s = source();
   const at = { pos: app.pos, history: app.history, startLast: app.startLast };
-  const keep = { look, back: app.back, title: $('game-title').textContent, again: $('btn-again').hidden, first: $('btn-first').hidden };
+  const keep = { look, back: app.back, title: titleText, again: $('btn-again').hidden, first: $('btn-first').hidden };
   $('btn-back').textContent = game ? '‹ 対局に戻る' : '‹ 復習に戻る';
-  $('game-title').textContent = `研究　${keep.title}`;
+  setTitle(`研究　${keep.title}`);
   openResearch({ ...at, me: s.me, names: s.names || ['四間飛車', '居飛車'], keep });
 }
 
@@ -446,7 +458,7 @@ function closeResearch() {
   leaveResearch();
   if (!keep) return goMenu('home');
   setBack(keep.back);
-  $('game-title').textContent = keep.title;
+  setTitle(keep.title);
   $('btn-again').hidden = keep.again;
   $('btn-first').hidden = keep.first;
   showControls('look');
@@ -485,7 +497,7 @@ async function startReview(key, leaf = null, back = 'chapters') {
   for (const h of s.history) pushMove(h.move); // 覚えていて飛ばした所
   $('btn-first').hidden = !s.skipped;
   const ch = allChapters().find((c) => c.key === key);
-  $('game-title').textContent = [ch.label, ch.title, s.start.name].filter(Boolean).join('　');
+  setTitle([ch.label, ch.title, s.start.name].filter(Boolean).join('　'));
   $('btn-again').textContent = s.start.name ? '次の問題' : 'もう一回';
   render();
   if (s.skipped) {
@@ -924,7 +936,7 @@ function gameTitle() {
   const g = game;
   const title = app.books[g.key]?.title;
   const how = g.opening !== 'book' ? '' : title && (g.pick || g.end) ? `本の形：${title}` : '本の形';
-  $('game-title').textContent = ['対局', `強さ${g.level}`, how].filter(Boolean).join('　');
+  setTitle(['対局', `強さ${g.level}`, how].filter(Boolean).join('　'));
 }
 
 function gameData() {

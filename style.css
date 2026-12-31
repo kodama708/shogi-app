@@ -559,11 +559,13 @@ body:has(#screen-game:not([hidden])) { background: none; }
 #screen-game .back { margin: -7px 0; padding: 0 14px 0 2px; height: 44px; font-size: 16px; font-weight: 700; color: var(--gold2); text-shadow: inherit; }
 #screen-game .status { font-size: 17px; font-weight: 700; letter-spacing: 0.06em; color: #ffe9b0; }
 #screen-game .status.check { color: #ff9c86; }
-#screen-game .game-title { height: 22px; line-height: 22px; margin: 0 0 7px; padding-left: 2px; color: #e6d9bb; text-shadow: 0 1px 4px #000; }
+#screen-game .game-title { display: flex; justify-content: space-between; height: 22px; line-height: 22px; margin: 0 0 7px; padding-left: 2px; color: #e6d9bb; text-shadow: 0 1px 4px #000; }
 
 /* アイコンから開いたとき：時計のぼかしにかからないように下げる。画面の下が空いている（short）ときは、余白を詰めて盤に回す */
 @media (display-mode: standalone) { #screen-game { --top-space: 42px; } }
 body.short #screen-game { --top-space: 42px; --bottom: 4px; }
+
+#screen-game .game-title span { max-width: 43%; overflow: hidden; text-overflow: ellipsis; }
 
 /* 角を落とした金の枠（ポーカーと同じ形）。外側の色が枠、::before が中 */
 #screen-game .hand, #screen-game .controls button {
