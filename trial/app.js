@@ -8,6 +8,11 @@ import * as P from '../play.js';
 import { toUsi } from '../memo.js';
 
 const $ = (id) => document.getElementById(id);
+
+// アイコンから開いたとき、画面が時計の分だけ短くなって下が空く（ポーカーと同じ見分け方）。空いた分は style.css で盤に回す
+const fitBottom = () => document.body.classList.toggle('short', !!navigator.standalone && screen.height - innerHeight >= 40);
+fitBottom();
+addEventListener('resize', fitBottom);
 const PROMOTED = { P: '+P', L: '+L', N: '+N', S: '+S', B: '+B', R: '+R' };
 const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls || '', textContent: text ?? '' });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
