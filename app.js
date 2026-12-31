@@ -899,7 +899,7 @@ function renderSetup() {
   $('btn-start').disabled = !ready;
   $('btn-last-game').hidden = !D.lsGet(D.LS.lastGame);
   $('set-note').textContent = !ready ? 'いまはエンジンを使えません。アプリを開き直すと使えることがあります。'
-    : setup.me === S.GOTE ? '本の形は、あなたが先手（四間飛車）のときだけ選べます。'
+    : setup.me === S.GOTE ? '本の形は、先手（四間飛車）のときだけ選べます。'
       : !chs.length ? '本の章を読み込むと、本の形も選べます。' : '';
 }
 
